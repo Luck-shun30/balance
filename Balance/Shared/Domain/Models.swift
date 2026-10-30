@@ -1,0 +1,731 @@
+import Foundation
+import SwiftUI
+
+// MARK: - App Classification Category
+
+public enum AppCategoryClass: String, Codable, CaseIterable, Identifiable, Sendable {
+    case work
+    case relax
+    case unclassified
+    case excluded
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .work: return "Work"
+        case .relax: return "Relax"
+        case .unclassified: return "Unclassified"
+        case .excluded: return "Excluded"
+        }
+    }
+
+    public var shortDescription: String {
+        switch self {
+        case .work: return "Intentional focus, creation, or study apps. Included in Work total."
+        case .relax: return "Leisure, entertainment, or rest apps. Included in Relax total."
+        case .unclassified: return "Not yet assigned. Kept visible and excluded from the ratio."
+        case .excluded: return "System utilities or tools omitted from all totals and ratios."
+        }
+    }
+
+    /// Non-color icon cue paired with every state so color is never the sole indicator.
+    public var symbolName: String {
+        switch self {
+        case .work: return "briefcase.fill"
+        case .relax: return "cup.and.saucer.fill"
+        case .unclassified: return "questionmark.square.dashed"
+        case .excluded: return "eye.slash"
+        }
+    }
+
+    public var badgeShapeLabel: String {
+        switch self {
+        case .work: return "WORK"
+        case .relax: return "RELAX"
+        case .unclassified: return "UNCLASSIFIED"
+        case .excluded: return "EXCLUDED"
+        }
+    }
+}
+
+// MARK: - Data Source Provenance & Permission State
+
+public enum DataSourceProvenance: String, Codable, CaseIterable, Identifiable, Sendable {
+    case sampleData
+    case manualOnly
+    case liveScreenTime
+
+    public var id: String { rawValue }
+
+    public var badgeTitle: String {
+        switch self {
+        case .sampleData: return "SAMPLE DATA"
+        case .manualOnly: return "MANUAL LOG"
+        case .liveScreenTime: return "SCREEN TIME"
+        }
+    }
+
+    public var explanation: String {
+        switch self {
+        case .sampleData:
+            return "Showing clearly labeled sample activity so you can explore every view. Switch to Personal Mode in Settings or the top banner at any time."
+        case .manualOnly:
+            return "Showing your on-device manual activity records. Live Screen Time reports are not active."
+        case .liveScreenTime:
+            return "Summarized on-device from Apple Screen Time reports and your manual adjustments."
+        }
+    }
+}
+
+public enum ScreenTimePermissionState: String, Codable, CaseIterable, Sendable {
+    case notDetermined
+    case authorized
+    case denied
+    case restricted
+    case simulatorOrEntitlementUnavailable
+
+    public var displayTitle: String {
+        switch self {
+        case .notDetermined: return "Not Requested"
+        case .authorized: return "Authorized"
+        case .denied: return "Access Denied"
+        case .restricted: return "Restricted by System"
+        case .simulatorOrEntitlementUnavailable: return "Unavailable in Current Environment"
+        }
+    }
+
+    public var userGuidance: String {
+        switch self {
+        case .notDetermined:
+            return "Screen Time access has not been requested yet. You can grant access to summarize app usage automatically or continue with manual entries."
+        case .authorized:
+            return "Screen Time access is active for this device. iOS delivers updated activity snapshots periodically."
+        case .denied:
+            return "Screen Time access was declined. You can re-enable it in iOS Settings > Screen Time, or log entries manually."
+        case .restricted:
+            return "Screen Time authorization is restricted on this device by system or parental settings."
+        case .simulatorOrEntitlementUnavailable:
+            return "Connect Screen Time on your device to automatically summarize your daily ratio."
+        }
+    }
+}
+
+// MARK: - Local Data Entities (Section 04)
+
+public enum UsageSourceType: String, Codable, Sendable, Comparable {
+    case deviceActivityApp = "device_activity_app"
+    case deviceActivityCategory = "device_activity_category"
+    case sampleSeed = "sample_seed"
+
+    private var precedenceRank: Int {
+        switch self {
+        case .deviceActivityApp: return 3
+        case .deviceActivityCategory: return 2
+        case .sampleSeed: return 1
+        }
+    }
+
+    public static func < (lhs: UsageSourceType, rhs: UsageSourceType) -> Bool {
+        lhs.precedenceRank < rhs.precedenceRank
+    }
+}
+
+public struct UsageBucket: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public var id: UUID
+    public var intervalStart: Date
+    public var intervalEnd: Date
+    public var sourceDurationSeconds: Int
+    public var appTokenID: String
+    public var categoryID: String?
+    public var sourceType: UsageSourceType
+    public var lastObservedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        intervalStart: Date,
+        intervalEnd: Date,
+        sourceDurationSeconds: Int,
+        appTokenID: String,
+        categoryID: String? = nil,
+        sourceType: UsageSourceType,
+        lastObservedAt: Date = Date()
+    ) {
+        self.id = id
+        self.intervalStart = intervalStart
+        self.intervalEnd = intervalEnd
+        self.sourceDurationSeconds = max(0, sourceDurationSeconds)
+        self.appTokenID = appTokenID
+        self.categoryID = categoryID
+        self.sourceType = sourceType
+        self.lastObservedAt = lastObservedAt
+    }
+}
+
+public struct AppClassification: Identifiable, Codable, Equatable, Hashable, Sendable {
+    /// Stable local token/reference. Never depends on displayName as identity.
+    public var stableTokenID: String
+    public var classification: AppCategoryClass
+    public var editedAt: Date
+    public var displayName: String
+    public var categoryName: String
+    public var symbolName: String
+    public var isSystemToken: Bool
+
+    public var id: String { stableTokenID }
+
+    public init(
+        stableTokenID: String,
+        classification: AppCategoryClass,
+        editedAt: Date = Date(),
+        displayName: String,
+        categoryName: String,
+        symbolName: String = "app.fill",
+        isSystemToken: Bool = false
+    ) {
+        self.stableTokenID = stableTokenID
+        self.classification = classification
+        self.editedAt = editedAt
+        self.displayName = displayName
+        self.categoryName = categoryName
+        self.symbolName = symbolName
+        self.isSystemToken = isSystemToken
+    }
+}
+
+/// Calendar day key in local time zone (`YYYY-MM-DD`) so day identity never shifts by fixed 24h offsets.
+public struct LocalCalendarDay: Codable, Equatable, Hashable, Comparable, Sendable, CustomStringConvertible {
+    public var year: Int
+    public var month: Int
+    public var day: Int
+
+    public init(year: Int, month: Int, day: Int) {
+        self.year = year
+        self.month = month
+        self.day = day
+    }
+
+    public init(date: Date, calendar: Calendar) {
+        let comps = calendar.dateComponents([.year, .month, .day], from: date)
+        self.year = comps.year ?? 2026
+        self.month = comps.month ?? 1
+        self.day = comps.day ?? 1
+    }
+
+    public func startDate(in calendar: Calendar) -> Date {
+        let comps = DateComponents(year: year, month: month, day: day, hour: 0, minute: 0, second: 0)
+        return calendar.date(from: comps) ?? Date()
+    }
+
+    public var isoDateString: String {
+        String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
+    public var description: String { isoDateString }
+
+    public static func < (lhs: LocalCalendarDay, rhs: LocalCalendarDay) -> Bool {
+        if lhs.year != rhs.year { return lhs.year < rhs.year }
+        if lhs.month != rhs.month { return lhs.month < rhs.month }
+        return lhs.day < rhs.day
+    }
+}
+
+public enum AdjustableClass: String, Codable, CaseIterable, Identifiable, Sendable {
+    case work
+    case relax
+
+    public var id: String { rawValue }
+
+    public var appCategoryClass: AppCategoryClass {
+        switch self {
+        case .work: return .work
+        case .relax: return .relax
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .work: return "Work"
+        case .relax: return "Relax"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .work: return "briefcase.fill"
+        case .relax: return "cup.and.saucer.fill"
+        }
+    }
+}
+
+public struct ManualAdjustment: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public var id: UUID
+    public var localDate: LocalCalendarDay
+    public var classification: AdjustableClass
+    /// Positive for added minutes, negative for subtracted minutes.
+    public var signedDurationSeconds: Int
+    public var reason: String
+    public let createdAt: Date
+    public var updatedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        localDate: LocalCalendarDay,
+        classification: AdjustableClass,
+        signedDurationSeconds: Int,
+        reason: String,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.localDate = localDate
+        self.classification = classification
+        self.signedDurationSeconds = signedDurationSeconds
+        self.reason = reason
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    public var signedMinutes: Int {
+        Int((Double(signedDurationSeconds) / 60.0).rounded())
+    }
+}
+
+// MARK: - Goals
+
+public enum GoalType: String, Codable, CaseIterable, Identifiable, Sendable {
+    case dailyWorkTarget
+    case dailyRelaxCeiling
+    case workToRelaxRatioRange
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .dailyWorkTarget: return "Daily Work Target"
+        case .dailyRelaxCeiling: return "Daily Relax Limit"
+        case .workToRelaxRatioRange: return "Work / Relax Ratio Range"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .dailyWorkTarget: return "Minimum intentional work time per day"
+        case .dailyRelaxCeiling: return "Maximum recreational screen time per day"
+        case .workToRelaxRatioRange: return "Target work-to-relax balance window"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .dailyWorkTarget: return "target"
+        case .dailyRelaxCeiling: return "hourglass.tophalf.filled"
+        case .workToRelaxRatioRange: return "scalemass.fill"
+        }
+    }
+}
+
+public enum GoalPeriod: String, Codable, CaseIterable, Identifiable, Sendable {
+    case daily
+    case weekly
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .daily: return "Daily"
+        case .weekly: return "Weekly"
+        }
+    }
+}
+
+public struct Goal: Identifiable, Codable, Equatable, Hashable, Sendable {
+    public var id: UUID
+    public var type: GoalType
+    /// Used when type is `.dailyWorkTarget` or `.dailyRelaxCeiling`
+    public var targetMinutes: Int
+    /// Used when type is `.workToRelaxRatioRange`
+    public var minRatio: Double
+    public var maxRatio: Double
+    public var period: GoalPeriod
+    public var effectiveFrom: Date
+    public var pausedAt: Date?
+    public var updatedAt: Date
+    public var reminderEnabled: Bool
+    public var reminderHour: Int
+    public var reminderMinute: Int
+
+    public var isPaused: Bool { pausedAt != nil }
+    public var isActive: Bool { pausedAt == nil }
+
+    public init(
+        id: UUID = UUID(),
+        type: GoalType,
+        targetMinutes: Int = 120,
+        minRatio: Double = 1.5,
+        maxRatio: Double = 3.0,
+        period: GoalPeriod = .daily,
+        effectiveFrom: Date = Date(),
+        pausedAt: Date? = nil,
+        updatedAt: Date = Date(),
+        reminderEnabled: Bool = false,
+        reminderHour: Int = 20,
+        reminderMinute: Int = 0
+    ) {
+        self.id = id
+        self.type = type
+        self.targetMinutes = targetMinutes
+        self.minRatio = minRatio
+        self.maxRatio = maxRatio
+        self.period = period
+        self.effectiveFrom = effectiveFrom
+        self.pausedAt = pausedAt
+        self.updatedAt = updatedAt
+        self.reminderEnabled = reminderEnabled
+        self.reminderHour = reminderHour
+        self.reminderMinute = reminderMinute
+    }
+
+    public var targetFormattedSummary: String {
+        switch type {
+        case .dailyWorkTarget:
+            return "At least \(DurationFormatting.shortHoursMinutes(minutes: targetMinutes)) work / day"
+        case .dailyRelaxCeiling:
+            return "At most \(DurationFormatting.shortHoursMinutes(minutes: targetMinutes)) relax / day"
+        case .workToRelaxRatioRange:
+            return String(format: "%.1f : 1 to %.1f : 1", minRatio, maxRatio)
+        }
+    }
+}
+
+// MARK: - Onboarding, Preferences & Refresh State
+
+public enum OnboardingStep: Int, Codable, CaseIterable, Comparable, Sendable {
+    case welcome = 1
+    case explainAccess = 2
+    case requestAuthorization = 3
+    case selectScope = 4
+    case classifyApps = 5
+    case chooseGoal = 6
+    case confirmSetup = 7
+    case completed = 8
+
+    public var title: String {
+        switch self {
+        case .welcome: return "Welcome"
+        case .explainAccess: return "How Access Works"
+        case .requestAuthorization: return "Screen Time Permission"
+        case .selectScope: return "Tracking Scope"
+        case .classifyApps: return "Classify Apps"
+        case .chooseGoal: return "Starting Goal"
+        case .confirmSetup: return "Ready to Start"
+        case .completed: return "Completed"
+        }
+    }
+
+    public static func < (lhs: OnboardingStep, rhs: OnboardingStep) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
+public enum AppearancePreference: String, Codable, CaseIterable, Identifiable, Sendable {
+    case dark
+    case system
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .dark: return "Midnight Dark (Default)"
+        case .system: return "Match iOS System"
+        }
+    }
+}
+
+public enum ChartPresentationStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case stackedBars
+    case pairedBars
+    case trendLine
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .stackedBars: return "Stacked Bars"
+        case .pairedBars: return "Paired Bars"
+        case .trendLine: return "Trend Line"
+        }
+    }
+}
+
+public enum WidgetPrivacyMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case full
+    case summaryOnly
+    case hiddenValues
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .full: return "Full (Ratio, Durations & Trend)"
+        case .summaryOnly: return "Summary Only (Ratio & Status)"
+        case .hiddenValues: return "Hidden Values (Status Indicator Only)"
+        }
+    }
+}
+
+public enum WidgetRangePreference: String, Codable, CaseIterable, Identifiable, Sendable {
+    case todayHourly
+    case sevenDayTrend
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .todayHourly: return "Today's Hourly Split"
+        case .sevenDayTrend: return "7-Day Trend"
+        }
+    }
+}
+
+public struct UserPreferences: Codable, Equatable, Sendable {
+    public var onboardingStep: OnboardingStep
+    public var hasCompletedOnboarding: Bool
+    public var activeDataSource: DataSourceProvenance
+    public var timeZoneIdentifier: String
+    /// 1 = Sunday, 2 = Monday
+    public var weekStartWeekday: Int
+    public var preferredChartStyle: ChartPresentationStyle
+    public var widgetRangePreference: WidgetRangePreference
+    public var widgetPrivacyMode: WidgetPrivacyMode
+    public var appearance: AppearancePreference
+    public var hapticsEnabled: Bool
+    public var excludeFromBackup: Bool
+    public var lastSuccessfulRefresh: Date?
+
+    public init(
+        onboardingStep: OnboardingStep = .welcome,
+        hasCompletedOnboarding: Bool = false,
+        activeDataSource: DataSourceProvenance = .liveScreenTime,
+        timeZoneIdentifier: String = TimeZone.current.identifier,
+        weekStartWeekday: Int = 2,
+        preferredChartStyle: ChartPresentationStyle = .pairedBars,
+        widgetRangePreference: WidgetRangePreference = .todayHourly,
+        widgetPrivacyMode: WidgetPrivacyMode = .full,
+        appearance: AppearancePreference = .dark,
+        hapticsEnabled: Bool = true,
+        excludeFromBackup: Bool = true,
+        lastSuccessfulRefresh: Date? = Date()
+    ) {
+        self.onboardingStep = onboardingStep
+        self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.activeDataSource = activeDataSource
+        self.timeZoneIdentifier = timeZoneIdentifier
+        self.weekStartWeekday = weekStartWeekday
+        self.preferredChartStyle = preferredChartStyle
+        self.widgetRangePreference = widgetRangePreference
+        self.widgetPrivacyMode = widgetPrivacyMode
+        self.appearance = appearance
+        self.hapticsEnabled = hapticsEnabled
+        self.excludeFromBackup = excludeFromBackup
+        self.lastSuccessfulRefresh = lastSuccessfulRefresh
+    }
+}
+
+public enum RefreshStatus: String, Codable, Sendable {
+    case fresh
+    case refreshing
+    case stale
+    case failed
+    case awaitingFirstReport
+}
+
+public enum RefreshFailureCategory: String, Codable, Sendable {
+    case none
+    case permissionRevoked
+    case reportDelayedBySystem
+    case storageReadError
+    case simulatorUnsupported
+
+    public var userMessage: String {
+        switch self {
+        case .none:
+            return ""
+        case .permissionRevoked:
+            return "Screen Time access is no longer active. Last saved summary is shown."
+        case .reportDelayedBySystem:
+            return "iOS has not delivered a newer Screen Time report yet. Showing your most recent snapshot."
+        case .storageReadError:
+            return "Could not read the latest activity snapshot. Your previous summary is preserved."
+        case .simulatorUnsupported:
+            return "Live Screen Time daemon is unavailable in iOS Simulator. Showing local or sample data."
+        }
+    }
+}
+
+public struct RefreshState: Codable, Equatable, Sendable {
+    public var status: RefreshStatus
+    public var lastAttemptAt: Date?
+    public var lastSuccessAt: Date?
+    public var failureCategory: RefreshFailureCategory
+    public var staleSince: Date?
+
+    public init(
+        status: RefreshStatus = .fresh,
+        lastAttemptAt: Date? = Date(),
+        lastSuccessAt: Date? = Date(),
+        failureCategory: RefreshFailureCategory = .none,
+        staleSince: Date? = nil
+    ) {
+        self.status = status
+        self.lastAttemptAt = lastAttemptAt
+        self.lastSuccessAt = lastSuccessAt
+        self.failureCategory = failureCategory
+        self.staleSince = staleSince
+    }
+
+    public func isStale(relativeTo now: Date = Date(), thresholdSeconds: TimeInterval = 3600 * 3) -> Bool {
+        if status == .stale { return true }
+        guard let lastSuccessAt else { return true }
+        return now.timeIntervalSince(lastSuccessAt) > thresholdSeconds
+    }
+}
+
+// MARK: - Widget Snapshot (App Group Bridge)
+
+public struct WidgetCompactBucket: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var label: String
+    public var workMinutes: Int
+    public var relaxMinutes: Int
+
+    public init(id: String, label: String, workMinutes: Int, relaxMinutes: Int) {
+        self.id = id
+        self.label = label
+        self.workMinutes = workMinutes
+        self.relaxMinutes = relaxMinutes
+    }
+}
+
+public struct WidgetSnapshot: Codable, Equatable, Sendable {
+    public var generatedAt: Date
+    public var lastUpdatedAt: Date?
+    public var isStale: Bool
+    public var hasRefreshError: Bool
+    public var permissionState: ScreenTimePermissionState
+    public var dataSource: DataSourceProvenance
+    public var privacyMode: WidgetPrivacyMode
+    public var rangePreference: WidgetRangePreference
+    public var todayDateLabel: String
+    public var workMinutes: Int
+    public var relaxMinutes: Int
+    public var unclassifiedMinutes: Int
+    public var ratioFormatted: String
+    public var ratioSubtitle: String
+    public var goalHeadline: String?
+    public var goalDetail: String?
+    public var goalProgressFraction: Double?
+    public var isOverGoalWarning: Bool
+    public var hourlySplits: [WidgetCompactBucket]
+    public var sevenDaySplits: [WidgetCompactBucket]
+
+    public init(
+        generatedAt: Date = Date(),
+        lastUpdatedAt: Date? = Date(),
+        isStale: Bool = false,
+        hasRefreshError: Bool = false,
+        permissionState: ScreenTimePermissionState = .authorized,
+        dataSource: DataSourceProvenance = .sampleData,
+        privacyMode: WidgetPrivacyMode = .full,
+        rangePreference: WidgetRangePreference = .todayHourly,
+        todayDateLabel: String = "Today",
+        workMinutes: Int = 144,
+        relaxMinutes: Int = 60,
+        unclassifiedMinutes: Int = 18,
+        ratioFormatted: String = "2.4 : 1",
+        ratioSubtitle: String = "Work to relax today so far",
+        goalHeadline: String? = "Daily Work Target",
+        goalDetail: String? = "36m left to reach 3h target",
+        goalProgressFraction: Double? = 0.8,
+        isOverGoalWarning: Bool = false,
+        hourlySplits: [WidgetCompactBucket] = [],
+        sevenDaySplits: [WidgetCompactBucket] = []
+    ) {
+        self.generatedAt = generatedAt
+        self.lastUpdatedAt = lastUpdatedAt
+        self.isStale = isStale
+        self.hasRefreshError = hasRefreshError
+        self.permissionState = permissionState
+        self.dataSource = dataSource
+        self.privacyMode = privacyMode
+        self.rangePreference = rangePreference
+        self.todayDateLabel = todayDateLabel
+        self.workMinutes = workMinutes
+        self.relaxMinutes = relaxMinutes
+        self.unclassifiedMinutes = unclassifiedMinutes
+        self.ratioFormatted = ratioFormatted
+        self.ratioSubtitle = ratioSubtitle
+        self.goalHeadline = goalHeadline
+        self.goalDetail = goalDetail
+        self.goalProgressFraction = goalProgressFraction
+        self.isOverGoalWarning = isOverGoalWarning
+        self.hourlySplits = hourlySplits
+        self.sevenDaySplits = sevenDaySplits
+    }
+}
+
+// MARK: - Formatting Utilities
+
+public enum DurationFormatting {
+    public static func shortHoursMinutes(minutes: Int) -> String {
+        let absMinutes = abs(minutes)
+        let sign = minutes < 0 ? "-" : ""
+        let hours = absMinutes / 60
+        let mins = absMinutes % 60
+        if hours > 0 && mins > 0 {
+            return "\(sign)\(hours)h \(mins)m"
+        } else if hours > 0 {
+            return "\(sign)\(hours)h"
+        } else {
+            return "\(sign)\(mins)m"
+        }
+    }
+
+    public static func signedHoursMinutes(minutes: Int) -> String {
+        if minutes == 0 { return "0m" }
+        let prefix = minutes > 0 ? "+" : "-"
+        return "\(prefix)\(shortHoursMinutes(minutes: abs(minutes)))"
+    }
+
+    public static func accessibleDuration(minutes: Int) -> String {
+        let absMinutes = abs(minutes)
+        let hours = absMinutes / 60
+        let mins = absMinutes % 60
+        var parts: [String] = []
+        if hours > 0 {
+            parts.append("\(hours) \(hours == 1 ? "hour" : "hours")")
+        }
+        if mins > 0 || parts.isEmpty {
+            parts.append("\(mins) \(mins == 1 ? "minute" : "minutes")")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    public static func formatRatio(workSeconds: Int, relaxSeconds: Int) -> (display: String, numeric: Double?, explanation: String) {
+        if workSeconds <= 0 && relaxSeconds <= 0 {
+            return ("—", nil, "No activity yet.")
+        }
+        if relaxSeconds <= 0 {
+            return ("—", nil, "No relax time recorded yet, so a ratio is not available.")
+        }
+        let ratio = Double(workSeconds) / Double(relaxSeconds)
+        if workSeconds == 0 {
+            return ("0.0 : 1", 0.0, "Relax time recorded with no work time yet.")
+        }
+        if ratio < 0.1 {
+            return ("< 0.1 : 1", ratio, "Work time is less than one-tenth of relax time.")
+        }
+        let rounded = (ratio * 10.0).rounded() / 10.0
+        return (String(format: "%.1f : 1", rounded), ratio, "Work minutes divided by relax minutes.")
+    }
+}

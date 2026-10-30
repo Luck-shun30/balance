@@ -1,21 +1,26 @@
-//
-//  BalanceApp.swift
-//  Balance
-//
-//  Created by Lakshan Suresh on 10/30/26.
-//
-
 import SwiftUI
-import CoreData
 
 @main
 struct BalanceApp: App {
-    let persistenceController = PersistenceController.shared
+    @StateObject private var store = AppDataStore()
+    @StateObject private var screenTimeService = ScreenTimeAuthorizationService()
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environment(\.managedObjectContext, persistenceController.container.viewContext)
+            RootContainerView()
+                .environmentObject(store)
+                .environmentObject(screenTimeService)
+                .onAppear {
+                    let args = ProcessInfo.processInfo.arguments
+                    if args.contains("--skip-onboarding") {
+                        store.completeOnboarding(withDataSource: .liveScreenTime)
+                    }
+                    if args.contains("--tab-trends") {
+                        store.selectedTab = .trends
+                    } else if args.contains("--tab-settings") {
+                        store.selectedTab = .settings
+                    }
+                }
         }
     }
 }
