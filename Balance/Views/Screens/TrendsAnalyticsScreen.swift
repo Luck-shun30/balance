@@ -81,15 +81,8 @@ public struct TrendsAnalyticsScreen: View {
                     )
                 }
 
-                // Hero Ratio for Selected Period
-                RatioHeroCard(
-                    report: report,
-                    subtitleOverride: "\(report.granularity.displayName) • \(report.ratioExplanation)",
-                    onTapAddAdjustment: onOpenManualAdjustments
-                )
-
-                // Separate Period Totals vs. Daily Averages Card (Required by Section 03: "Period totals and average daily values must be labeled separately.")
-                periodTotalsAndDailyAveragesCard(report: report)
+                // Consolidated Period Analytics Card (Totals + Daily Averages + 30D Buckets)
+                consolidatedPeriodCard(report: report)
 
                 // Interactive Split Chart (Today Hourly / 30D Daily / 1Y Monthly / Custom Daily or Weekly)
                 InteractiveSplitChart(
@@ -108,7 +101,7 @@ public struct TrendsAnalyticsScreen: View {
                 // Previous Period Comparison Card
                 previousPeriodComparisonCard(report.baselineComparison)
 
-                // Goal Adherence across Period
+                // Goal Adherence across Period (Interactive 3D Tilting Cards)
                 GoalProgressCard(
                     evaluations: report.goalEvaluations,
                     onManageGoals: onOpenGoals
@@ -136,18 +129,26 @@ public struct TrendsAnalyticsScreen: View {
             ForEach(AnalyticsRangePreset.allCases) { preset in
                 let isSelected = (store.selectedTrendsRange == preset)
                 Button {
-                    store.selectedTrendsRange = preset
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
+                        store.selectedTrendsRange = preset
+                    }
                     store.triggerHaptic(.selection)
                 } label: {
                     Text(preset.shortTitle)
-                        .font(.subheadline.weight(isSelected ? .bold : .medium))
-                        .foregroundStyle(isSelected ? BrandTheme.midnightFixed : BrandTheme.textPrimary)
+                        .font(BrandTheme.displayFont(size: 13, weight: isSelected ? .bold : .medium))
+                        .foregroundStyle(isSelected ? Color.white : BrandTheme.inkBlack)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? BrandTheme.workGreen : Color.clear)
-                        )
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(Color.black)
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(Color.white.opacity(0.3), lineWidth: 0.8)
+                                    )
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
@@ -273,96 +274,159 @@ public struct TrendsAnalyticsScreen: View {
         .graphiteCard()
     }
 
-    // MARK: - Separate Period Totals vs. Daily Averages Card
+    // MARK: - Consolidated Period Analytics Card (Totals + Daily Averages + 30D Buckets)
 
-    private func periodTotalsAndDailyAveragesCard(report: PeriodReportSummary) -> some View {
+    private func consolidatedPeriodCard(report: PeriodReportSummary) -> some View {
         VStack(alignment: .leading, spacing: BrandTheme.spacingMD) {
-            HStack {
-                Text("Period Totals vs. Daily Averages")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
+            // Header Row: Date & Range Badge
+            HStack(alignment: .center, spacing: 8) {
+                Label {
+                    Text(report.inclusiveDateRangeLabel)
+                        .font(BrandTheme.captionFont(size: 13, weight: .semibold))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                } icon: {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                }
+
                 Spacer()
-                Text("\(report.calendarDayCount) \(report.calendarDayCount == 1 ? "day" : "days")")
-                    .font(.caption.monospacedDigit().weight(.semibold))
+
+                // Sleek status tag (compact, not oversized pale status)
+                if report.totalWorkMinutes == 0 && report.totalRelaxMinutes == 0 {
+                    Text("NO ACTIVITY")
+                        .font(BrandTheme.captionFont(size: 10, weight: .bold))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.white))
+                        .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.2))
+                } else {
+                    Text(report.granularity.displayName.uppercased())
+                        .font(BrandTheme.captionFont(size: 10, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(BrandTheme.workGreen)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.white))
+                        .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.2))
+                }
+            }
+
+            // Hero Ratio Numeral
+            VStack(alignment: .leading, spacing: 4) {
+                Text("WORK : RELAX RATIO")
+                    .font(BrandTheme.captionFont(size: 11, weight: .bold))
+                    .tracking(1.0)
                     .foregroundStyle(BrandTheme.textSecondary)
+
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(report.ratioDisplay)
+                        .font(BrandTheme.roundedMetricFont(size: 48, weight: .bold))
+                        .foregroundStyle(BrandTheme.textPrimary)
+
+                    Text(report.ratioExplanation)
+                        .font(BrandTheme.captionFont(size: 12, weight: .regular))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
+            // Proportional Balance Bar
+            TwoColorBalanceBar(
+                workMinutes: report.totalWorkMinutes,
+                relaxMinutes: report.totalRelaxMinutes
+            )
+
+            // Consolidated 2-Column Metrics (Period Totals & Daily Averages)
             HStack(spacing: BrandTheme.spacingMD) {
-                // Column 1: Period Totals
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("PERIOD TOTAL")
-                        .font(.caption2.weight(.bold))
-                        .tracking(0.5)
-                        .foregroundStyle(BrandTheme.textSecondary)
+                // Work Column
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "briefcase.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(BrandTheme.workGreen)
+                        Text("WORK")
+                            .font(BrandTheme.displayFont(size: 11, weight: .bold))
+                            .tracking(0.6)
+                            .foregroundStyle(BrandTheme.workGreen)
+                    }
 
-                    metricLine(
-                        label: "Work Total",
-                        value: DurationFormatting.shortHoursMinutes(minutes: report.totalWorkMinutes),
-                        color: BrandTheme.workGreen
-                    )
-                    metricLine(
-                        label: "Relax Total",
-                        value: DurationFormatting.shortHoursMinutes(minutes: report.totalRelaxMinutes),
-                        color: BrandTheme.relaxNeutral
-                    )
-                    metricLine(
-                        label: "Unclassified",
-                        value: DurationFormatting.shortHoursMinutes(minutes: report.totalUnclassifiedMinutes),
-                        color: BrandTheme.textSecondary
-                    )
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(DurationFormatting.shortHoursMinutes(minutes: report.totalWorkMinutes))
+                            .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                            .foregroundStyle(BrandTheme.textPrimary)
+                        Text("total")
+                            .font(BrandTheme.captionFont(size: 11, weight: .regular))
+                            .foregroundStyle(BrandTheme.textSecondary)
+                    }
+
+                    Text("Avg \(DurationFormatting.shortHoursMinutes(minutes: report.dailyAverageWorkMinutes)) / day")
+                        .font(BrandTheme.captionFont(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(BrandTheme.textSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(
-                    RoundedRectangle(cornerRadius: BrandTheme.controlCornerRadius, style: .continuous)
-                        .fill(BrandTheme.raisedSurface)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(BrandTheme.shadowMint.opacity(0.35))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(Color.black, lineWidth: 1.2)
+                        )
                 )
 
-                // Column 2: Daily Averages
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("DAILY AVERAGE")
-                        .font(.caption2.weight(.bold))
-                        .tracking(0.5)
-                        .foregroundStyle(BrandTheme.textSecondary)
+                // Relax Column
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "cup.and.saucer.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(BrandTheme.relaxNeutral)
+                        Text("RELAX")
+                            .font(BrandTheme.displayFont(size: 11, weight: .bold))
+                            .tracking(0.6)
+                            .foregroundStyle(BrandTheme.relaxNeutral)
+                    }
 
-                    metricLine(
-                        label: "Work / Day",
-                        value: DurationFormatting.shortHoursMinutes(minutes: report.dailyAverageWorkMinutes),
-                        color: BrandTheme.workGreen
-                    )
-                    metricLine(
-                        label: "Relax / Day",
-                        value: DurationFormatting.shortHoursMinutes(minutes: report.dailyAverageRelaxMinutes),
-                        color: BrandTheme.relaxNeutral
-                    )
-                    metricLine(
-                        label: "Period Ratio",
-                        value: report.ratioDisplay,
-                        color: BrandTheme.textPrimary
-                    )
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(DurationFormatting.shortHoursMinutes(minutes: report.totalRelaxMinutes))
+                            .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                            .foregroundStyle(BrandTheme.textPrimary)
+                        Text("total")
+                            .font(BrandTheme.captionFont(size: 11, weight: .regular))
+                            .foregroundStyle(BrandTheme.textSecondary)
+                    }
+
+                    Text("Avg \(DurationFormatting.shortHoursMinutes(minutes: report.dailyAverageRelaxMinutes)) / day")
+                        .font(BrandTheme.captionFont(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(BrandTheme.textSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(
-                    RoundedRectangle(cornerRadius: BrandTheme.controlCornerRadius, style: .continuous)
-                        .fill(BrandTheme.raisedSurface)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(BrandTheme.shadowPeach.opacity(0.35))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(Color.black, lineWidth: 1.2)
+                        )
                 )
             }
-        }
-        .graphiteCard()
-    }
 
-    private func metricLine(label: String, value: String, color: Color) -> some View {
-        HStack {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(BrandTheme.textSecondary)
-            Spacer()
-            Text(value)
-                .font(.caption.weight(.bold).monospacedDigit())
-                .foregroundStyle(color)
+            // Footer note
+            HStack {
+                Text("\(report.calendarDayCount) calendar days in period")
+                    .font(BrandTheme.captionFont(size: 11, weight: .medium))
+                    .foregroundStyle(BrandTheme.textSecondary)
+                Spacer()
+                if report.totalUnclassifiedMinutes > 0 {
+                    Text("\(DurationFormatting.shortHoursMinutes(minutes: report.totalUnclassifiedMinutes)) unclassified")
+                        .font(BrandTheme.captionFont(size: 11, weight: .medium))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                }
+            }
         }
+        .neoBrutalCard(offsetColor: BrandTheme.shadowBlack, padding: 18, cornerRadius: 22, offsetX: 3.5, offsetY: 3.5)
     }
 
     private func previousPeriodComparisonCard(_ comparison: BaselineComparisonSummary) -> some View {

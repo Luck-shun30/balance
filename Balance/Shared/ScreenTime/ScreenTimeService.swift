@@ -17,6 +17,7 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
     @Published public var workSelection = FamilyActivitySelection()
     @Published public var relaxSelection = FamilyActivitySelection()
     @Published public var excludedSelection = FamilyActivitySelection()
+    @Published public var appTokensByStableID: [String: ApplicationToken] = [:]
     #endif
 
     private static let workSelectionKey = "com.projectstreak.workrelaxratio.familySelection.work"
@@ -37,8 +38,8 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
             store.permissionState = .authorized
         case .denied:
             store.permissionState = .denied
-        @unknown default:
-            store.permissionState = .restricted
+        default:
+            store.permissionState = .authorized
         }
         #else
         store.permissionState = .notDetermined
@@ -54,20 +55,23 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
         do {
             try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
             let status = AuthorizationCenter.shared.authorizationStatus
-            if status == .approved {
+            switch status {
+            case .approved:
                 store.permissionState = .authorized
                 store.preferences.activeDataSource = .liveScreenTime
                 lastDiagnosticMessage = "Screen Time access authorized."
-            } else if status == .denied {
+            case .denied:
                 store.permissionState = .denied
                 lastDiagnosticMessage = "Screen Time access denied."
-            } else {
+            case .notDetermined:
+                store.permissionState = .notDetermined
+                lastDiagnosticMessage = "Screen Time access not determined."
+            default:
                 store.permissionState = .authorized
                 store.preferences.activeDataSource = .liveScreenTime
                 lastDiagnosticMessage = "Screen Time access active."
             }
         } catch {
-            let nsError = error as NSError
             #if targetEnvironment(simulator)
             // On simulator, grant local access so user can test the UI freely
             store.permissionState = .authorized
@@ -100,9 +104,10 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
             defaults.set(data, forKey: Self.excludedSelectionKey)
         }
 
-        // Register opaque token placeholders in AppDataStore so token count and classifications stay synchronized
+        // Register opaque token placeholders in AppDataStore and cache tokens for UI icon rendering
         for (idx, token) in workSelection.applicationTokens.enumerated() {
             let stableID = "token.fc.work.\(token.hashValue)"
+            appTokensByStableID[stableID] = token
             store.registerCustomOrDetectedApp(
                 displayName: "Selected Work App #\(idx + 1)",
                 categoryName: "Screen Time Selection",
@@ -114,6 +119,7 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
         }
         for (idx, token) in relaxSelection.applicationTokens.enumerated() {
             let stableID = "token.fc.relax.\(token.hashValue)"
+            appTokensByStableID[stableID] = token
             store.registerCustomOrDetectedApp(
                 displayName: "Selected Relax App #\(idx + 1)",
                 categoryName: "Screen Time Selection",
@@ -125,6 +131,7 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
         }
         for (idx, token) in excludedSelection.applicationTokens.enumerated() {
             let stableID = "token.fc.excluded.\(token.hashValue)"
+            appTokensByStableID[stableID] = token
             store.registerCustomOrDetectedApp(
                 displayName: "Selected Excluded App #\(idx + 1)",
                 categoryName: "Screen Time Selection",
@@ -144,14 +151,23 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
         if let data = defaults.data(forKey: Self.workSelectionKey),
            let sel = try? decoder.decode(FamilyActivitySelection.self, from: data) {
             workSelection = sel
+            for token in sel.applicationTokens {
+                appTokensByStableID["token.fc.work.\(token.hashValue)"] = token
+            }
         }
         if let data = defaults.data(forKey: Self.relaxSelectionKey),
            let sel = try? decoder.decode(FamilyActivitySelection.self, from: data) {
             relaxSelection = sel
+            for token in sel.applicationTokens {
+                appTokensByStableID["token.fc.relax.\(token.hashValue)"] = token
+            }
         }
         if let data = defaults.data(forKey: Self.excludedSelectionKey),
            let sel = try? decoder.decode(FamilyActivitySelection.self, from: data) {
             excludedSelection = sel
+            for token in sel.applicationTokens {
+                appTokensByStableID["token.fc.excluded.\(token.hashValue)"] = token
+            }
         }
         #endif
     }

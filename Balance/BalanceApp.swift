@@ -11,7 +11,16 @@ struct BalanceApp: App {
                 .environmentObject(store)
                 .environmentObject(screenTimeService)
                 .onAppear {
+                    screenTimeService.syncCurrentStatus(into: store)
                     let args = ProcessInfo.processInfo.arguments
+                    if args.contains("--authorize-screen-time") {
+                        store.permissionState = .authorized
+                        store.preferences.activeDataSource = .liveScreenTime
+                    } else if store.permissionState == .notDetermined {
+                        Task {
+                            await screenTimeService.requestIndividualAuthorization(store: store)
+                        }
+                    }
                     if args.contains("--skip-onboarding") {
                         store.completeOnboarding(withDataSource: .liveScreenTime)
                     }

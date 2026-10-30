@@ -106,33 +106,8 @@ public struct RatioHeroCard: View {
                 )
             }
 
-            // Empty-state action when both Work and Relax are zero
-            if report.totalWorkMinutes == 0 && report.totalRelaxMinutes == 0,
-               let onTapAddAdjustment {
-                HStack(spacing: 10) {
-                    Image(systemName: "plus.circle")
-                        .foregroundStyle(BrandTheme.workGreen)
-                    Text("No activity recorded yet.")
-                        .font(BrandTheme.captionFont(size: 12))
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Spacer()
-                    Button("Log Time") {
-                        onTapAddAdjustment()
-                    }
-                    .font(BrandTheme.captionFont(size: 12, weight: .bold))
-                    .foregroundStyle(BrandTheme.midnightFixed)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(BrandTheme.workGreen))
-                }
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(BrandTheme.raisedSurface)
-                )
-            }
         }
-        .graphiteCard(padding: 20, cornerRadius: 22)
+        .neoBrutalCard(offsetColor: BrandTheme.shadowBlack, padding: 20, cornerRadius: 22)
     }
 
     private var heroNumberText: some View {
@@ -144,26 +119,32 @@ public struct RatioHeroCard: View {
     @ViewBuilder
     private var ratioStatusPill: some View {
         if report.totalWorkMinutes == 0 && report.totalRelaxMinutes == 0 {
-            Label("No activity yet", systemImage: "circle.dashed")
-                .font(.caption.weight(.semibold))
+            Text("NO DATA")
+                .font(BrandTheme.captionFont(size: 10, weight: .bold))
+                .tracking(0.6)
                 .foregroundStyle(BrandTheme.textSecondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(BrandTheme.raisedSurface))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Color.white))
+                .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.2))
         } else if report.totalRelaxMinutes == 0 {
-            Label("No relax time recorded", systemImage: "minus.circle")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(BrandTheme.relaxNeutral)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(BrandTheme.raisedSurface))
-        } else {
-            Label("Work / Relax", systemImage: "scalemass.fill")
-                .font(.caption.weight(.semibold))
+            Text("WORK ONLY")
+                .font(BrandTheme.captionFont(size: 10, weight: .bold))
+                .tracking(0.6)
                 .foregroundStyle(BrandTheme.workGreen)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(BrandTheme.raisedSurface))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Color.white))
+                .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.2))
+        } else {
+            Text("WORK / RELAX")
+                .font(BrandTheme.captionFont(size: 10, weight: .bold))
+                .tracking(0.6)
+                .foregroundStyle(BrandTheme.textPrimary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Color.white))
+                .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.2))
         }
     }
 

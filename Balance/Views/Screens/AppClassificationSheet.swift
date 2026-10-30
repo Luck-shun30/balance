@@ -1,6 +1,10 @@
 import SwiftUI
 #if canImport(FamilyControls) && os(iOS)
 import FamilyControls
+import DeviceActivity
+#if canImport(_DeviceActivity_SwiftUI)
+import _DeviceActivity_SwiftUI
+#endif
 #endif
 
 public struct AppClassificationSheet: View {
@@ -267,26 +271,19 @@ public struct AppClassificationSheet: View {
                 .buttonStyle(.plain)
             }
 
-            Image(systemName: item.symbolName)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(BrandTheme.color(for: item.classification))
-                .frame(width: 36, height: 36)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(BrandTheme.raisedSurface)
-                )
+            appIconView(for: item)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.displayName)
-                    .font(.subheadline.weight(.semibold))
+                    .font(BrandTheme.displayFont(size: 15, weight: .bold))
                     .foregroundStyle(BrandTheme.textPrimary)
                 HStack(spacing: 6) {
                     Text(item.categoryName)
-                        .font(.caption2)
+                        .font(BrandTheme.captionFont(size: 11, weight: .regular))
                         .foregroundStyle(BrandTheme.textSecondary)
                     if recentMinutes > 0 {
                         Text("• 30d: \(DurationFormatting.shortHoursMinutes(minutes: recentMinutes))")
-                            .font(.caption2.monospacedDigit())
+                            .font(BrandTheme.captionFont(size: 11, weight: .semibold).monospacedDigit())
                             .foregroundStyle(BrandTheme.textSecondary)
                     }
                 }
@@ -311,19 +308,60 @@ public struct AppClassificationSheet: View {
                     Image(systemName: item.classification.symbolName)
                         .font(.caption2.weight(.bold))
                     Text(item.classification.displayName)
-                        .font(.caption.weight(.bold))
+                        .font(BrandTheme.captionFont(size: 12, weight: .bold))
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption2)
                 }
                 .foregroundStyle(BrandTheme.color(for: item.classification))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(BrandTheme.raisedSurface))
-                .overlay(Capsule().strokeBorder(BrandTheme.color(for: item.classification).opacity(0.6), lineWidth: 1))
+                .background(Capsule().fill(Color.white))
+                .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.5))
             }
             .accessibilityLabel("\(item.displayName), classified as \(item.classification.displayName). Double tap to change class.")
         }
-        .graphiteCard(padding: 12, cornerRadius: 16)
+        .neoBrutalCard(
+            offsetColor: item.classification == .work ? BrandTheme.shadowMint : (item.classification == .relax ? BrandTheme.shadowPeach : BrandTheme.shadowBlack),
+            padding: 12,
+            cornerRadius: 16,
+            offsetX: 2.5,
+            offsetY: 2.5
+        )
+    }
+
+    @ViewBuilder
+    private func appIconView(for item: AppClassification) -> some View {
+        #if canImport(FamilyControls) && os(iOS)
+        if let token = screenTimeService.appTokensByStableID[item.stableTokenID] {
+            Label(token)
+                .labelStyle(.iconOnly)
+                .frame(width: 38, height: 38)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.black, lineWidth: 1.5)
+                )
+        } else {
+            fallbackAppIcon(for: item)
+        }
+        #else
+        fallbackAppIcon(for: item)
+        #endif
+    }
+
+    private func fallbackAppIcon(for item: AppClassification) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(BrandTheme.color(for: item.classification).opacity(0.15))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.black, lineWidth: 1.5)
+                )
+            Image(systemName: item.symbolName)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(BrandTheme.color(for: item.classification))
+        }
+        .frame(width: 38, height: 38)
     }
 
     private func filterChip(

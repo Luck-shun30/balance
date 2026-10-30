@@ -104,27 +104,26 @@ public struct RootContainerView: View {
                     }
                     store.triggerHaptic(.selection)
                 } label: {
-                    HStack(spacing: 7) {
+                    HStack(spacing: 8) {
                         Image(systemName: tab.symbolName)
-                            .font(.system(size: 15, weight: isSelected ? .bold : .medium))
+                            .font(.system(size: 16, weight: isSelected ? .bold : .semibold))
                         if isSelected {
                             Text(tab.title)
-                                .font(BrandTheme.displayFont(size: 13, weight: .bold))
+                                .font(BrandTheme.displayFont(size: 14, weight: .bold))
                                 .transition(.scale(scale: 0.9).combined(with: .opacity))
                         }
                     }
-                    .foregroundStyle(isSelected ? BrandTheme.midnightFixed : BrandTheme.textSecondary)
+                    .foregroundStyle(isSelected ? Color.white : BrandTheme.inkBlack)
                     .padding(.horizontal, isSelected ? 18 : 14)
                     .padding(.vertical, 11)
                     .background {
                         if isSelected {
                             Capsule()
-                                .fill(BrandTheme.workGreen)
+                                .fill(Color.black)
                                 .overlay(
                                     Capsule()
-                                        .strokeBorder(Color.white.opacity(0.4), lineWidth: 0.8)
+                                        .strokeBorder(Color.white.opacity(0.25), lineWidth: 0.8)
                                 )
-                                .shadow(color: BrandTheme.workGreen.opacity(0.4), radius: 10, x: 0, y: 3)
                         }
                     }
                 }
