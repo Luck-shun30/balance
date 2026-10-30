@@ -1372,7 +1372,7 @@ public struct UsageAggregationEngine: Sendable {
         }
 
         // Include all known classifications plus any unclassified token present in buckets
-        var allTokenIDs = Set(classifications.keys).union(secondsByToken.keys)
+        let allTokenIDs = Set(classifications.keys).union(secondsByToken.keys)
         var items: [AppUsageItemSummary] = []
 
         for tokenID in allTokenIDs {
