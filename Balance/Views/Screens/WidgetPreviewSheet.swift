@@ -22,7 +22,13 @@ public struct WidgetPreviewSheet: View {
         }
     }
 
-    public init() {}
+    public init() {
+        if ProcessInfo.processInfo.arguments.contains("--widget-large") {
+            _selectedSize = State(initialValue: .large)
+        } else if ProcessInfo.processInfo.arguments.contains("--widget-medium") {
+            _selectedSize = State(initialValue: .medium)
+        }
+    }
 
     private var activeSnapshot: WidgetSnapshot {
         WidgetBridgeStore.loadSnapshot()
@@ -50,30 +56,29 @@ public struct WidgetPreviewSheet: View {
                         // Centered Live Widget Preview Container
                         VStack {
                             ZStack {
-                                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                    .fill(BrandTheme.surfaceGraphite)
-                                    .shadow(color: Color.black.opacity(0.4), radius: 20, x: 0, y: 10)
-
                                 switch selectedSize {
                                 case .small:
                                     WorkRelaxSmallWidgetView(snapshot: activeSnapshot)
                                         .frame(width: 160, height: 160)
                                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
                                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                                 case .medium:
                                     WorkRelaxMediumWidgetView(snapshot: activeSnapshot)
                                         .frame(width: 320, height: 160)
                                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
                                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                                 case .large:
                                     WorkRelaxLargeWidgetView(snapshot: activeSnapshot)
                                         .frame(width: 320, height: 320)
                                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                                        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
                                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                                 }
                             }
                             .frame(maxWidth: .infinity)
-                            .frame(height: selectedSize == .large ? 340 : 180)
+                            .frame(height: selectedSize == .large ? 330 : 170)
                             .animation(.spring(response: 0.35, dampingFraction: 0.78), value: selectedSize)
                         }
                         .padding(.horizontal, 4)

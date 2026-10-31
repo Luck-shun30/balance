@@ -59,8 +59,8 @@ public struct OverviewScreen: View {
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(BrandTheme.inkBlack)
                                 .frame(width: 40, height: 40)
-                                .background(Circle().fill(Color.white))
-                                .overlay(Circle().strokeBorder(Color.black, lineWidth: 1.8))
+                                .background(Circle().fill(BrandTheme.surfaceGraphite))
+                                .overlay(Circle().strokeBorder(BrandTheme.cardBorder, lineWidth: 1.8))
                                 .background(Circle().fill(BrandTheme.shadowMint).offset(x: 2.5, y: 2.5))
                         }
                         .buttonStyle(.plain)
@@ -97,51 +97,18 @@ public struct OverviewScreen: View {
                     )
                 )
 
-                // MARK: - Comic Activities Cards (from image copy 2.png)
-                VStack(spacing: BrandTheme.spacingMD) {
-                    // Work Activity Card
-                    comicActivityCard(
-                        title: "Work & Focus",
-                        subtitle: "Recorded so far today",
-                        durationText: DurationFormatting.shortHoursMinutes(minutes: report.totalWorkMinutes),
-                        symbol: "briefcase.fill",
-                        color: BrandTheme.workGreen,
-                        offsetColor: BrandTheme.shadowMint
-                    )
-
-                    // Relax Activity Card
-                    comicActivityCard(
-                        title: "Relax & Rest",
-                        subtitle: "Recorded so far today",
-                        durationText: DurationFormatting.shortHoursMinutes(minutes: report.totalRelaxMinutes),
-                        symbol: "cup.and.saucer.fill",
-                        color: BrandTheme.relaxNeutral,
-                        offsetColor: BrandTheme.shadowPeach
-                    )
-                }
-
-                // MARK: - Interactive 3D Tilting Goal Cards
-                if let primaryGoal = report.goalEvaluations.first {
-                    GoalProgressCard(
-                        evaluations: [primaryGoal],
-                        onManageGoals: onOpenGoals
-                    )
-                } else {
-                    GoalProgressCard(
-                        evaluations: [],
-                        onManageGoals: onOpenGoals
-                    )
-                }
-
-                // MARK: - Stoic Reflection Quote Card (from image copy 4.png)
-                stoicQuoteCard
+                // MARK: - Interactive 3D Tilting Goal Cards (All Configured Goals)
+                GoalProgressCard(
+                    evaluations: report.goalEvaluations,
+                    onManageGoals: onOpenGoals
+                )
 
                 // MARK: - Unclassified Notice
                 if report.totalUnclassifiedMinutes > 0 {
                     unclassifiedNoticeCard(minutes: report.totalUnclassifiedMinutes)
                 }
 
-                // MARK: - Quick Navigation Cards
+                // MARK: - Quick Navigation Cards (Balanced Height & Width)
                 HStack(spacing: BrandTheme.spacingMD) {
                     Button(action: onOpenAppClassification) {
                         HStack(spacing: 12) {
@@ -161,6 +128,7 @@ public struct OverviewScreen: View {
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(BrandTheme.textSecondary)
                         }
+                        .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 48, alignment: .leading)
                         .neoBrutalCard(offsetColor: BrandTheme.shadowBlack, padding: 14, cornerRadius: 16, offsetX: 2.5, offsetY: 2.5)
                     }
                     .buttonStyle(.plain)
@@ -183,6 +151,7 @@ public struct OverviewScreen: View {
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(BrandTheme.textSecondary)
                         }
+                        .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 48, alignment: .leading)
                         .neoBrutalCard(offsetColor: BrandTheme.shadowBlack, padding: 14, cornerRadius: 16, offsetX: 2.5, offsetY: 2.5)
                     }
                     .buttonStyle(.plain)
@@ -250,8 +219,8 @@ public struct OverviewScreen: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(BrandTheme.inkBlack)
                     .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color.white))
-                    .overlay(Circle().strokeBorder(Color.black, lineWidth: 1.5))
+                    .background(Circle().fill(BrandTheme.surfaceGraphite))
+                    .overlay(Circle().strokeBorder(BrandTheme.cardBorder, lineWidth: 1.5))
             }
             .buttonStyle(.plain)
 
@@ -276,82 +245,12 @@ public struct OverviewScreen: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(BrandTheme.inkBlack)
                     .frame(width: 32, height: 32)
-                    .background(Circle().fill(Color.white))
-                    .overlay(Circle().strokeBorder(Color.black, lineWidth: 1.5))
+                    .background(Circle().fill(BrandTheme.surfaceGraphite))
+                    .overlay(Circle().strokeBorder(BrandTheme.cardBorder, lineWidth: 1.5))
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 4)
-    }
-
-    // MARK: - Comic Activity Card (from image copy 2.png)
-
-    private func comicActivityCard(
-        title: String,
-        subtitle: String,
-        durationText: String,
-        symbol: String,
-        color: Color,
-        offsetColor: Color
-    ) -> some View {
-        HStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 44, height: 44)
-                    .overlay(Circle().strokeBorder(Color.black, lineWidth: 1.5))
-                Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(color)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(BrandTheme.displayFont(size: 17, weight: .bold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-                Text(subtitle)
-                    .font(BrandTheme.captionFont(size: 12, weight: .regular))
-                    .foregroundStyle(BrandTheme.textSecondary)
-            }
-
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(durationText)
-                    .font(BrandTheme.roundedMetricFont(size: 18, weight: .bold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-                Text("Today")
-                    .font(BrandTheme.captionFont(size: 11, weight: .medium))
-                    .foregroundStyle(BrandTheme.textSecondary)
-            }
-        }
-        .neoBrutalCard(offsetColor: offsetColor, padding: 14, cornerRadius: 20, offsetX: 3.5, offsetY: 3.5)
-    }
-
-    // MARK: - Stoic Quote Card (from image copy 4.png)
-
-    private var stoicQuoteCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "quote.opening")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(BrandTheme.workGreen)
-                Text("DAILY REFLECTION")
-                    .font(BrandTheme.displayFont(size: 10, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(BrandTheme.textSecondary)
-            }
-
-            Text("“The happiness of your life depends upon the quality of your thoughts.”")
-                .font(BrandTheme.formalFont(size: 15, weight: .regular))
-                .foregroundStyle(BrandTheme.textPrimary)
-                .lineSpacing(3)
-
-            Text("— Marcus Aurelius, Meditations")
-                .font(BrandTheme.displayFont(size: 12, weight: .bold))
-                .foregroundStyle(BrandTheme.textSecondary)
-        }
-        .neoBrutalCard(offsetColor: BrandTheme.shadowPurple, padding: 14, cornerRadius: 18, offsetX: 3.0, offsetY: 3.0)
     }
 
     private func unclassifiedNoticeCard(minutes: Int) -> some View {
@@ -360,8 +259,8 @@ public struct OverviewScreen: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(BrandTheme.relaxNeutral)
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.white))
-                .overlay(Circle().strokeBorder(Color.black, lineWidth: 1.5))
+                .background(Circle().fill(BrandTheme.surfaceGraphite))
+                .overlay(Circle().strokeBorder(BrandTheme.cardBorder, lineWidth: 1.5))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(DurationFormatting.accessibleDuration(minutes: minutes).capitalized) unclassified")

@@ -121,12 +121,32 @@ public enum DurationFormatting {
 }
 
 public enum WidgetTheme {
-    public static let midnight = Color(red: 9.0 / 255.0, green: 11.0 / 255.0, blue: 13.0 / 255.0)
-    public static let graphite = Color(red: 20.0 / 255.0, green: 24.0 / 255.0, blue: 27.0 / 255.0)
-    public static let raised = Color(red: 27.0 / 255.0, green: 32.0 / 255.0, blue: 36.0 / 255.0)
-    public static let workGreen = Color(red: 56.0 / 255.0, green: 217.0 / 255.0, blue: 138.0 / 255.0)
-    public static let relaxNeutral = Color(red: 170.0 / 255.0, green: 178.0 / 255.0, blue: 184.0 / 255.0)
-    public static let textPrimary = Color(red: 244.0 / 255.0, green: 246.0 / 255.0, blue: 247.0 / 255.0)
-    public static let textSecondary = Color(red: 152.0 / 255.0, green: 161.0 / 255.0, blue: 168.0 / 255.0)
-    public static let alertRed = Color(red: 255.0 / 255.0, green: 90.0 / 255.0, blue: 95.0 / 255.0)
+    public static let midnight = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 14.0 / 255.0, green: 14.0 / 255.0, blue: 16.0 / 255.0, alpha: 1.0)
+            : UIColor.white
+    })
+    public static let graphite = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 26.0 / 255.0, green: 26.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0)
+            : UIColor(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 242.0 / 255.0, alpha: 1.0)
+    })
+    public static let raised = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 39.0 / 255.0, green: 39.0 / 255.0, blue: 42.0 / 255.0, alpha: 1.0)
+            : UIColor(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 242.0 / 255.0, alpha: 1.0)
+    })
+    public static let workGreen = Color(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0)
+    public static let relaxNeutral = Color(red: 100.0 / 255.0, green: 116.0 / 255.0, blue: 139.0 / 255.0)
+    public static let textPrimary = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor.white
+            : UIColor(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0, alpha: 1.0)
+    })
+    public static let textSecondary = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 156.0 / 255.0, green: 163.0 / 255.0, blue: 175.0 / 255.0, alpha: 1.0)
+            : UIColor(red: 90.0 / 255.0, green: 94.0 / 255.0, blue: 102.0 / 255.0, alpha: 1.0)
+    })
+    public static let alertRed = Color(red: 239.0 / 255.0, green: 68.0 / 255.0, blue: 68.0 / 255.0)
 }

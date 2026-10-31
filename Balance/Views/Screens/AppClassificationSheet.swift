@@ -33,12 +33,8 @@ public struct AppClassificationSheet: View {
                 BrandTheme.canvasMidnight.ignoresSafeArea()
 
                 VStack(spacing: 0) {
-                    // Explanation Banner & Filter Pills
+                    // Filter Pills & Search
                     VStack(alignment: .leading, spacing: BrandTheme.spacingSM) {
-                        Text("Classifications affect only Work / Relax summaries on this device. Each app belongs to one class; your newest choice recalculates all totals immediately.")
-                            .font(.caption)
-                            .foregroundStyle(BrandTheme.textSecondary)
-
                         // Search Field
                         HStack(spacing: 8) {
                             Image(systemName: "magnifyingglass")
@@ -298,7 +294,7 @@ public struct AppClassificationSheet: View {
                         store.setClassification(for: item.stableTokenID, to: cls)
                     } label: {
                         Label(
-                            "\(cls.displayName) — \(cls.shortDescription)",
+                            cls.displayName,
                             systemImage: item.classification == cls ? "checkmark" : cls.symbolName
                         )
                     }
@@ -315,8 +311,8 @@ public struct AppClassificationSheet: View {
                 .foregroundStyle(BrandTheme.color(for: item.classification))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(Color.white))
-                .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.5))
+                .background(Capsule().fill(BrandTheme.surfaceGraphite))
+                .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 1.5))
             }
             .accessibilityLabel("\(item.displayName), classified as \(item.classification.displayName). Double tap to change class.")
         }

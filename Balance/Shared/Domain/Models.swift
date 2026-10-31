@@ -429,6 +429,7 @@ public enum OnboardingStep: Int, Codable, CaseIterable, Comparable, Sendable {
 }
 
 public enum AppearancePreference: String, Codable, CaseIterable, Identifiable, Sendable {
+    case light
     case dark
     case system
 
@@ -436,7 +437,8 @@ public enum AppearancePreference: String, Codable, CaseIterable, Identifiable, S
 
     public var displayName: String {
         switch self {
-        case .dark: return "Midnight Dark (Default)"
+        case .light: return "Light"
+        case .dark: return "Midnight Dark"
         case .system: return "Match iOS System"
         }
     }
@@ -512,7 +514,7 @@ public struct UserPreferences: Codable, Equatable, Sendable {
         preferredChartStyle: ChartPresentationStyle = .pairedBars,
         widgetRangePreference: WidgetRangePreference = .todayHourly,
         widgetPrivacyMode: WidgetPrivacyMode = .full,
-        appearance: AppearancePreference = .dark,
+        appearance: AppearancePreference = .light,
         hapticsEnabled: Bool = true,
         excludeFromBackup: Bool = true,
         lastSuccessfulRefresh: Date? = Date()

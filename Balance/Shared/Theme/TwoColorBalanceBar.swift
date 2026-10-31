@@ -3,10 +3,12 @@ import SwiftUI
 public struct TwoColorBalanceBar: View {
     public let workMinutes: Int
     public let relaxMinutes: Int
+    public var showPercentageLabels: Bool
 
-    public init(workMinutes: Int, relaxMinutes: Int) {
+    public init(workMinutes: Int, relaxMinutes: Int, showPercentageLabels: Bool = true) {
         self.workMinutes = max(0, workMinutes)
         self.relaxMinutes = max(0, relaxMinutes)
+        self.showPercentageLabels = showPercentageLabels
     }
 
     private var total: Int { workMinutes + relaxMinutes }
@@ -57,25 +59,27 @@ public struct TwoColorBalanceBar: View {
                     }
                 }
             }
-            .frame(height: 12)
+            .frame(height: 10)
 
-            HStack {
-                HStack(spacing: 4) {
-                    Image(systemName: "briefcase.fill")
-                        .font(.caption2)
-                        .foregroundStyle(BrandTheme.workGreen)
-                    Text("Work \(workPercentageText)")
-                        .font(.caption2.weight(.medium).monospacedDigit())
-                        .foregroundStyle(BrandTheme.textSecondary)
-                }
-                Spacer()
-                HStack(spacing: 4) {
-                    Text("Relax \(relaxPercentageText)")
-                        .font(.caption2.weight(.medium).monospacedDigit())
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Image(systemName: "cup.and.saucer.fill")
-                        .font(.caption2)
-                        .foregroundStyle(BrandTheme.relaxNeutral)
+            if showPercentageLabels {
+                HStack {
+                    HStack(spacing: 4) {
+                        Image(systemName: "briefcase.fill")
+                            .font(.caption2)
+                            .foregroundStyle(BrandTheme.workGreen)
+                        Text("Work \(workPercentageText)")
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(BrandTheme.textSecondary)
+                    }
+                    Spacer()
+                    HStack(spacing: 4) {
+                        Text("Relax \(relaxPercentageText)")
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(BrandTheme.textSecondary)
+                        Image(systemName: "cup.and.saucer.fill")
+                            .font(.caption2)
+                            .foregroundStyle(BrandTheme.relaxNeutral)
+                    }
                 }
             }
         }

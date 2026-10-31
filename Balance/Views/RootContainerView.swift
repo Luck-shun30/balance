@@ -20,9 +20,25 @@ public struct RootContainerView: View {
                 mainThreeTabShell
             }
         }
-        .preferredColorScheme(store.preferences.appearance == .dark ? .dark : nil)
+        .preferredColorScheme({
+            switch store.preferences.appearance {
+            case .light: return .light
+            case .dark: return .dark
+            case .system: return nil
+            }
+        }())
         .onOpenURL { url in
-            store.handleDeepLink(url)
+            if url.host == "widgets" {
+                showWidgetsSheet = true
+            } else if url.host == "apps" {
+                showAppClassificationSheet = true
+            } else if url.host == "goals" {
+                showGoalsSheet = true
+            } else if url.host == "adjustments" {
+                showManualAdjustmentsSheet = true
+            } else {
+                store.handleDeepLink(url)
+            }
         }
         .onAppear {
             let args = ProcessInfo.processInfo.arguments

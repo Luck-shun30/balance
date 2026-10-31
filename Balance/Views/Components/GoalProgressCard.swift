@@ -40,8 +40,8 @@ public struct GoalProgressCard: View {
                     .foregroundStyle(BrandTheme.inkBlack)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.white))
-                    .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.5))
+                    .background(Capsule().fill(BrandTheme.surfaceGraphite))
+                    .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 1.5))
                 }
                 .buttonStyle(.plain)
             }
@@ -136,12 +136,8 @@ public struct TiltingGoalCardView: View {
                 .foregroundStyle(statusColor)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(Color.white))
-                .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.2))
-
-                Image(systemName: "hand.tap.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(BrandTheme.textSecondary.opacity(0.6))
+                .background(Capsule().fill(BrandTheme.surfaceGraphite))
+                .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 1.2))
             }
 
             // Progress bar
@@ -153,7 +149,7 @@ public struct TiltingGoalCardView: View {
                         .fill(BrandTheme.raisedSurface)
                         .overlay(
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(Color.black, lineWidth: 1.2)
+                                .strokeBorder(BrandTheme.cardBorder, lineWidth: 1.2)
                         )
                         .frame(width: width, height: 9)
 
@@ -161,7 +157,7 @@ public struct TiltingGoalCardView: View {
                         .fill(statusColor)
                         .overlay(
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(Color.black, lineWidth: 1.2)
+                                .strokeBorder(BrandTheme.cardBorder, lineWidth: 1.2)
                         )
                         .frame(width: evaluation.progressFraction > 0 ? fillWidth : 0, height: 9)
                 }
@@ -190,16 +186,16 @@ public struct TiltingGoalCardView: View {
                     .fill(backingColor)
                     .overlay(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(Color.black, lineWidth: 1.8)
+                            .strokeBorder(BrandTheme.cardBorder, lineWidth: 1.8)
                     )
                     .offset(x: shadowOffsetX, y: shadowOffsetY)
 
                 // Foreground Card
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color.white)
+                    .fill(BrandTheme.surfaceGraphite)
                     .overlay(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(Color.black, lineWidth: 1.8)
+                            .strokeBorder(BrandTheme.cardBorder, lineWidth: 1.8)
                     )
             }
         )

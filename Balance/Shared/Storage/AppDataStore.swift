@@ -197,6 +197,15 @@ public final class AppDataStore: ObservableObject {
         if args.contains("--tab-settings") {
             self.selectedTab = .settings
         }
+        if args.contains("--theme-light") {
+            self.preferences.appearance = .light
+        }
+        if args.contains("--theme-dark") {
+            self.preferences.appearance = .dark
+        }
+        if args.contains("--theme-system") {
+            self.preferences.appearance = .system
+        }
         if args.contains("--stale-state") {
             self.refreshState.status = .stale
             self.refreshState.lastSuccessAt = initialNow.addingTimeInterval(-3600 * 6)

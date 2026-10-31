@@ -6,20 +6,57 @@ import UIKit
 public enum BrandTheme {
     // MARK: - Light Theme & Neo-Brutalist Colors
 
-    /// Canvas Background: Crisp white / soft comic paper
-    public static let canvasMidnight = Color.white
+    /// Canvas Background: Crisp white in light mode; Midnight deep black in dark mode
+    public static let canvasMidnight = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 14.0 / 255.0, green: 14.0 / 255.0, blue: 16.0 / 255.0, alpha: 1.0) // #0E0E10
+            : UIColor(red: 255.0 / 255.0, green: 255.0 / 255.0, blue: 255.0 / 255.0, alpha: 1.0) // #FFFFFF
+    })
     public static let canvasWhite = Color.white
-    public static let canvasPaper = Color(red: 250.0 / 255.0, green: 250.0 / 255.0, blue: 248.0 / 255.0)
+    public static let canvasPaper = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 20.0 / 255.0, green: 20.0 / 255.0, blue: 24.0 / 255.0, alpha: 1.0)
+            : UIColor(red: 250.0 / 255.0, green: 250.0 / 255.0, blue: 248.0 / 255.0, alpha: 1.0)
+    })
 
-    /// Foreground Card Surface
-    public static let surfaceGraphite = Color.white
-    public static let raisedSurface = Color(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 242.0 / 255.0)
+    /// Foreground Card Surface: Pure white in light; Dark graphite in dark mode
+    public static let surfaceGraphite = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 26.0 / 255.0, green: 26.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0) // #1A1A1E
+            : UIColor(red: 255.0 / 255.0, green: 255.0 / 255.0, blue: 255.0 / 255.0, alpha: 1.0) // #FFFFFF
+    })
+    public static let raisedSurface = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 39.0 / 255.0, green: 39.0 / 255.0, blue: 42.0 / 255.0, alpha: 1.0) // #27272A
+            : UIColor(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 242.0 / 255.0, alpha: 1.0) // #F5F5F2
+    })
 
-    /// Neo-Brutal Solid Ink Black
-    public static let inkBlack = Color(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0)
-    public static let textPrimary = Color(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0)
-    public static let textSecondary = Color(red: 90.0 / 255.0, green: 94.0 / 255.0, blue: 102.0 / 255.0)
-    public static let divider = Color(red: 228.0 / 255.0, green: 231.0 / 255.0, blue: 236.0 / 255.0)
+    /// Neo-Brutal Solid Ink Black in light mode / Pure White in dark mode
+    public static let inkBlack = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 255.0 / 255.0, green: 255.0 / 255.0, blue: 255.0 / 255.0, alpha: 1.0)
+            : UIColor(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0, alpha: 1.0)
+    })
+    public static let textPrimary = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 255.0 / 255.0, green: 255.0 / 255.0, blue: 255.0 / 255.0, alpha: 1.0)
+            : UIColor(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0, alpha: 1.0)
+    })
+    public static let textSecondary = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 156.0 / 255.0, green: 163.0 / 255.0, blue: 175.0 / 255.0, alpha: 1.0) // #9CA3AF
+            : UIColor(red: 90.0 / 255.0, green: 94.0 / 255.0, blue: 102.0 / 255.0, alpha: 1.0) // #5A5E66
+    })
+    public static let divider = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 45.0 / 255.0, green: 45.0 / 255.0, blue: 53.0 / 255.0, alpha: 1.0)
+            : UIColor(red: 228.0 / 255.0, green: 231.0 / 255.0, blue: 236.0 / 255.0, alpha: 1.0)
+    })
+    public static let cardBorder = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 65.0 / 255.0, green: 65.0 / 255.0, blue: 72.0 / 255.0, alpha: 1.0)
+            : UIColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0)
+    })
 
     /// Neo-Brutal Accent Colors
     public static let workGreen = Color(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0) // Accent green #16A34A
@@ -33,8 +70,9 @@ public enum BrandTheme {
     public static let shadowYellow = Color(red: 254.0 / 255.0, green: 240.0 / 255.0, blue: 138.0 / 255.0) // Pastel yellow
     public static let shadowBlack = Color.black
 
-    // MARK: - Explicit Fixed Colors for Widgets & Badges
+    // MARK: - Explicit Fixed Colors for Badges & Accents
     public static let midnightFixed = Color(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0)
+    public static let whiteFixed = Color.white
     public static let graphiteFixed = Color.white
     public static let raisedFixed = Color(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 242.0 / 255.0)
     public static let workGreenFixed = Color(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0)
@@ -90,13 +128,14 @@ public enum BrandTheme {
 // MARK: - Neo-Brutalist Comic Card Modifier (Solid Black Border + Hard Offset Shadow)
 
 public struct NeoBrutalCardModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
     public var padding: CGFloat
     public var cornerRadius: CGFloat
     public var offsetColor: Color
     public var offsetX: CGFloat
     public var offsetY: CGFloat
     public var borderWidth: CGFloat
-    public var backgroundColor: Color
+    public var backgroundColor: Color?
 
     public init(
         padding: CGFloat = 16,
@@ -105,7 +144,7 @@ public struct NeoBrutalCardModifier: ViewModifier {
         offsetX: CGFloat = 3.5,
         offsetY: CGFloat = 3.5,
         borderWidth: CGFloat = 1.8,
-        backgroundColor: Color = .white
+        backgroundColor: Color? = nil
     ) {
         self.padding = padding
         self.cornerRadius = cornerRadius
@@ -117,25 +156,30 @@ public struct NeoBrutalCardModifier: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
+        let isDark = (colorScheme == .dark)
+        let resolvedBg = backgroundColor ?? (isDark ? Color(red: 26.0 / 255.0, green: 26.0 / 255.0, blue: 30.0 / 255.0) : Color.white)
+        let resolvedBorder = isDark ? Color(red: 65.0 / 255.0, green: 65.0 / 255.0, blue: 72.0 / 255.0) : Color.black
+        let resolvedOffset = isDark ? Color.black : offsetColor
+
         content
             .padding(padding)
             .background(
                 ZStack {
                     // Solid Offset Shadow Layer
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(offsetColor)
+                        .fill(resolvedOffset)
                         .overlay(
                             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                .strokeBorder(Color.black, lineWidth: borderWidth)
+                                .strokeBorder(resolvedBorder, lineWidth: borderWidth)
                         )
                         .offset(x: offsetX, y: offsetY)
 
                     // Foreground Card
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(backgroundColor)
+                        .fill(resolvedBg)
                         .overlay(
                             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                .strokeBorder(Color.black, lineWidth: borderWidth)
+                                .strokeBorder(resolvedBorder, lineWidth: borderWidth)
                         )
                 }
             )
@@ -144,6 +188,7 @@ public struct NeoBrutalCardModifier: ViewModifier {
 
 // MARK: - Neo-Brutal Button Style
 public struct NeoBrutalButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var colorScheme
     public var offsetColor: Color = BrandTheme.workGreen
     public var cornerRadius: CGFloat = 16
     public var borderWidth: CGFloat = 1.8
@@ -156,6 +201,10 @@ public struct NeoBrutalButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         let isPressed = configuration.isPressed
+        let isDark = (colorScheme == .dark)
+        let cardBg = isDark ? Color(red: 26.0 / 255.0, green: 26.0 / 255.0, blue: 30.0 / 255.0) : Color.white
+        let borderColor = isDark ? Color(red: 65.0 / 255.0, green: 65.0 / 255.0, blue: 72.0 / 255.0) : Color.black
+
         configuration.label
             .background(
                 ZStack {
@@ -164,16 +213,16 @@ public struct NeoBrutalButtonStyle: ButtonStyle {
                             .fill(offsetColor)
                             .overlay(
                                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                    .strokeBorder(Color.black, lineWidth: borderWidth)
+                                    .strokeBorder(borderColor, lineWidth: borderWidth)
                             )
                             .offset(x: 3, y: 3)
                     }
 
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(Color.white)
+                        .fill(cardBg)
                         .overlay(
                             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                .strokeBorder(Color.black, lineWidth: borderWidth)
+                                .strokeBorder(borderColor, lineWidth: borderWidth)
                         )
                         .offset(x: isPressed ? 3 : 0, y: isPressed ? 3 : 0)
                 }
@@ -185,6 +234,7 @@ public struct NeoBrutalButtonStyle: ButtonStyle {
 // MARK: - Floating Liquid Glass Tab Modifier (from image copy 2 + liquid glass)
 
 public struct LiquidGlassDockModifier<S: InsettableShape>: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
     public let shape: S
     public var borderWidth: CGFloat = 1.8
 
@@ -194,25 +244,26 @@ public struct LiquidGlassDockModifier<S: InsettableShape>: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
+        let isDark = (colorScheme == .dark)
         content
             .background {
                 ZStack {
                     shape
                         .fill(.ultraThinMaterial)
                     shape
-                        .fill(Color.white.opacity(0.85))
+                        .fill(isDark ? Color(red: 26.0 / 255.0, green: 26.0 / 255.0, blue: 30.0 / 255.0).opacity(0.85) : Color.white.opacity(0.85))
                 }
             }
             .overlay {
-                // Neo-brutal solid black rim + specular top-edge glow
+                // Neo-brutal rim + specular top-edge glow
                 ZStack {
                     shape
-                        .strokeBorder(Color.black, lineWidth: borderWidth)
+                        .strokeBorder(isDark ? Color(white: 0.3) : Color.black, lineWidth: borderWidth)
                     shape
                         .strokeBorder(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(0.8),
+                                    Color.white.opacity(isDark ? 0.35 : 0.8),
                                     Color.white.opacity(0.1),
                                     Color.clear
                                 ],
@@ -241,7 +292,7 @@ public extension View {
         offsetX: CGFloat = 3.5,
         offsetY: CGFloat = 3.5,
         borderWidth: CGFloat = 1.8,
-        backgroundColor: Color = .white
+        backgroundColor: Color? = nil
     ) -> some View {
         modifier(NeoBrutalCardModifier(
             padding: padding,

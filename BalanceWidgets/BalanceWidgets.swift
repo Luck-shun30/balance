@@ -251,110 +251,102 @@ struct LargeWidgetView: View {
     let snapshot: WidgetSnapshot
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
+            // Header: DAILY RATIO + Sparkle
             HStack {
-                Text("WORK : RELAX RATIO")
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(WidgetTheme.workGreen)
-                Spacer()
-                Text(snapshot.todayDateLabel)
-                    .font(.system(size: 10))
+                Text("DAILY RATIO")
+                    .font(.system(size: 11, weight: .bold))
+                    .tracking(1.2)
                     .foregroundStyle(WidgetTheme.textSecondary)
+
+                Spacer()
+
+                HStack(spacing: 5) {
+                    Image(systemName: "sparkle")
+                        .font(.caption2)
+                        .foregroundStyle(WidgetTheme.workGreen)
+                    Text(snapshot.todayDateLabel)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(WidgetTheme.textSecondary)
+                }
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
+            // Hero Ratio: large numerals like Onboarding card
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(snapshot.ratioFormatted)
-                    .font(.system(size: 36, weight: .bold, design: .rounded))
+                    .font(.system(size: 46, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(WidgetTheme.textPrimary)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Label(DurationFormatting.shortHoursMinutes(minutes: snapshot.workMinutes), systemImage: "briefcase.fill")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(WidgetTheme.workGreen)
-                    Label(DurationFormatting.shortHoursMinutes(minutes: snapshot.relaxMinutes), systemImage: "cup.and.saucer.fill")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(WidgetTheme.relaxNeutral)
-                }
+                Text("Work to Relax")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(WidgetTheme.textSecondary)
+
                 Spacer()
             }
 
+            // Two Color Balance Bar
             WidgetBalanceBar(workMinutes: snapshot.workMinutes, relaxMinutes: snapshot.relaxMinutes)
 
-            if let goal = snapshot.goalHeadline, let detail = snapshot.goalDetail {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Image(systemName: snapshot.isOverGoalWarning ? "exclamationmark.triangle.fill" : "target")
-                            .font(.caption2)
-                            .foregroundStyle(snapshot.isOverGoalWarning ? WidgetTheme.alertRed : WidgetTheme.workGreen)
-                        Text(goal)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(WidgetTheme.textPrimary)
-                    }
-                    Text(detail)
-                        .font(.system(size: 10))
-                        .foregroundStyle(WidgetTheme.textSecondary)
-                        .lineLimit(1)
-                }
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(WidgetTheme.graphite))
+            // Durations Row with Icons
+            HStack(spacing: 16) {
+                Label("\(DurationFormatting.shortHoursMinutes(minutes: snapshot.workMinutes)) Work", systemImage: "briefcase.fill")
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(WidgetTheme.workGreen)
+
+                Spacer()
+
+                Label("\(DurationFormatting.shortHoursMinutes(minutes: snapshot.relaxMinutes)) Relax", systemImage: "cup.and.saucer.fill")
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(WidgetTheme.relaxNeutral)
             }
 
-            if !snapshot.sevenDaySplits.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("7-DAY TREND")
-                        .font(.system(size: 9, weight: .bold))
-                        .tracking(0.5)
-                        .foregroundStyle(WidgetTheme.textSecondary)
+            // Personal Goal Status Card (Uncluttered)
+            if let goalHeadline = snapshot.goalHeadline, let goalDetail = snapshot.goalDetail {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Image(systemName: snapshot.isOverGoalWarning ? "exclamationmark.triangle.fill" : "target")
+                            .font(.caption)
+                            .foregroundStyle(snapshot.isOverGoalWarning ? WidgetTheme.alertRed : WidgetTheme.workGreen)
 
-                    HStack(alignment: .bottom, spacing: 6) {
-                        let maxM = max(60, snapshot.sevenDaySplits.map { $0.workMinutes + $0.relaxMinutes }.max() ?? 120)
-                        ForEach(snapshot.sevenDaySplits.suffix(7)) { d in
-                            VStack(spacing: 3) {
-                                GeometryReader { geo in
-                                    let h = max(6, geo.size.height)
-                                    let wH = h * CGFloat(d.workMinutes) / CGFloat(maxM)
-                                    let rH = h * CGFloat(d.relaxMinutes) / CGFloat(maxM)
-                                    VStack(spacing: 1) {
-                                        Spacer(minLength: 0)
-                                        if d.relaxMinutes > 0 {
-                                            RoundedRectangle(cornerRadius: 2)
-                                                .fill(WidgetTheme.relaxNeutral)
-                                                .frame(height: max(2, rH))
-                                        }
-                                        if d.workMinutes > 0 {
-                                            RoundedRectangle(cornerRadius: 2)
-                                                .fill(WidgetTheme.workGreen)
-                                                .frame(height: max(2, wH))
-                                        }
-                                    }
-                                }
-                                Text(d.label)
-                                    .font(.system(size: 8).monospacedDigit())
-                                    .foregroundStyle(WidgetTheme.textSecondary)
-                                    .lineLimit(1)
-                            }
-                        }
+                        Text(goalHeadline)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(WidgetTheme.textPrimary)
+
+                        Spacer()
                     }
-                    .frame(height: 60)
+
+                    Text(goalDetail)
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(WidgetTheme.textSecondary)
+                        .lineLimit(2)
                 }
+                .padding(12)
+                .background(WidgetTheme.raised)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
             Spacer(minLength: 0)
 
+            // Clean Footer
             HStack {
                 if snapshot.unclassifiedMinutes > 0 {
-                    Text("\(DurationFormatting.shortHoursMinutes(minutes: snapshot.unclassifiedMinutes)) unclassified")
-                        .font(.system(size: 9).monospacedDigit())
+                    Label("\(DurationFormatting.shortHoursMinutes(minutes: snapshot.unclassifiedMinutes)) unclassified", systemImage: "questionmark.square.dashed")
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
                         .foregroundStyle(WidgetTheme.relaxNeutral)
                 }
+
                 Spacer()
-                Text("Updated \(DateFormatter.localizedString(from: snapshot.lastUpdatedAt ?? Date(), dateStyle: .none, timeStyle: .short))")
-                    .font(.system(size: 9).monospacedDigit())
-                    .foregroundStyle(WidgetTheme.textSecondary)
+
+                HStack(spacing: 4) {
+                    Image(systemName: snapshot.isStale ? "clock.badge.exclamationmark" : "clock")
+                        .font(.system(size: 9))
+                    Text(snapshot.isStale ? "Stale • Updated \(DateFormatter.localizedString(from: snapshot.lastUpdatedAt ?? Date(), dateStyle: .none, timeStyle: .short))" : "Updated \(DateFormatter.localizedString(from: snapshot.lastUpdatedAt ?? Date(), dateStyle: .none, timeStyle: .short))")
+                        .font(.system(size: 10, weight: .regular).monospacedDigit())
+                }
+                .foregroundStyle(WidgetTheme.textSecondary)
             }
         }
-        .padding(14)
+        .padding(18)
     }
 }
