@@ -53,7 +53,7 @@ public struct SettingsScreen: View {
                 // 6. Privacy, Threat Model & About Disclosures
                 privacyAndAboutSection
 
-                Spacer(minLength: 88)
+                Spacer(minLength: 28)
             }
             .padding(.horizontal, BrandTheme.screenGutter)
             .padding(.top, BrandTheme.spacingMD)

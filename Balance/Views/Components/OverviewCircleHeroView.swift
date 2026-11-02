@@ -1,6 +1,7 @@
 import SwiftUI
 
 public struct OverviewCircleHeroView: View {
+    @Environment(\.colorScheme) private var colorScheme
     public let report: PeriodReportSummary
     public var onTapAddAdjustment: (() -> Void)?
 
@@ -18,18 +19,36 @@ public struct OverviewCircleHeroView: View {
         return Double(workMinutes) / Double(totalMinutes)
     }
 
+    private var soFarPillTextColor: Color {
+        colorScheme == .dark
+            ? Color(red: 74.0 / 255.0, green: 222.0 / 255.0, blue: 128.0 / 255.0)
+            : Color(red: 10.0 / 255.0, green: 50.0 / 255.0, blue: 25.0 / 255.0)
+    }
+
+    private var soFarPillBgColor: Color {
+        colorScheme == .dark
+            ? Color(red: 18.0 / 255.0, green: 45.0 / 255.0, blue: 28.0 / 255.0)
+            : Color(red: 220.0 / 255.0, green: 252.0 / 255.0, blue: 231.0 / 255.0)
+    }
+
+    private var soFarPillBorderColor: Color {
+        colorScheme == .dark
+            ? Color(red: 74.0 / 255.0, green: 222.0 / 255.0, blue: 128.0 / 255.0, opacity: 0.6)
+            : Color.black
+    }
+
     public var body: some View {
         // MARK: - Central Circle with Flanking Work & Relax Metrics
         HStack(alignment: .center, spacing: 12) {
             // Left Flanking Stat: Work
             VStack(spacing: 4) {
                 Text(DurationFormatting.shortHoursMinutes(minutes: workMinutes))
-                    .font(BrandTheme.roundedMetricFont(size: 22, weight: .bold))
+                    .font(BrandTheme.roundedMetricFont(size: 24, weight: .bold))
                     .foregroundStyle(BrandTheme.textPrimary)
                     .minimumScaleFactor(0.8)
                     .lineLimit(1)
                 Text("WORK")
-                    .font(BrandTheme.displayFont(size: 11, weight: .bold))
+                    .font(BrandTheme.displayFont(size: 12, weight: .bold))
                     .tracking(1.0)
                     .foregroundStyle(BrandTheme.workGreen)
             }
@@ -37,9 +56,9 @@ public struct OverviewCircleHeroView: View {
 
             // Center Ring with Ratio
             ZStack {
-                // Outer decorative comic rim
+                // Outer decorative rim
                 Circle()
-                    .strokeBorder(Color.black, lineWidth: 2.2)
+                    .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.18) : Color.black, lineWidth: 2.2)
                     .frame(width: 176, height: 176)
 
                 // Track
@@ -61,24 +80,24 @@ public struct OverviewCircleHeroView: View {
                 // Inside Content
                 VStack(spacing: 3) {
                     Text(report.ratioDisplay)
-                        .font(BrandTheme.roundedMetricFont(size: 38, weight: .bold))
+                        .font(BrandTheme.roundedMetricFont(size: 40, weight: .bold))
                         .foregroundStyle(BrandTheme.textPrimary)
                         .minimumScaleFactor(0.8)
                         .lineLimit(1)
 
                     Text("WORK : RELAX")
-                        .font(BrandTheme.displayFont(size: 10, weight: .bold))
+                        .font(BrandTheme.displayFont(size: 11, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(BrandTheme.textSecondary)
 
                     if report.includesPartialToday {
                         Text("SO FAR")
-                            .font(BrandTheme.captionFont(size: 9, weight: .bold))
-                            .foregroundStyle(BrandTheme.inkBlack)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(BrandTheme.shadowMint))
-                            .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.0))
+                            .font(BrandTheme.captionFont(size: 10, weight: .bold))
+                            .foregroundStyle(soFarPillTextColor)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(soFarPillBgColor))
+                            .overlay(Capsule().strokeBorder(soFarPillBorderColor, lineWidth: 1.0))
                             .padding(.top, 2)
                     }
                 }
@@ -88,12 +107,12 @@ public struct OverviewCircleHeroView: View {
             // Right Flanking Stat: Relax
             VStack(spacing: 4) {
                 Text(DurationFormatting.shortHoursMinutes(minutes: relaxMinutes))
-                    .font(BrandTheme.roundedMetricFont(size: 22, weight: .bold))
+                    .font(BrandTheme.roundedMetricFont(size: 24, weight: .bold))
                     .foregroundStyle(BrandTheme.textPrimary)
                     .minimumScaleFactor(0.8)
                     .lineLimit(1)
                 Text("RELAX")
-                    .font(BrandTheme.displayFont(size: 11, weight: .bold))
+                    .font(BrandTheme.displayFont(size: 12, weight: .bold))
                     .tracking(1.0)
                     .foregroundStyle(BrandTheme.relaxNeutral)
             }

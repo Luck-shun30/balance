@@ -53,15 +53,15 @@ public struct GoalProgressCard: View {
                         .foregroundStyle(BrandTheme.textSecondary)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("No active goal configured")
-                            .font(BrandTheme.displayFont(size: 14, weight: .bold))
+                            .font(BrandTheme.displayFont(size: 15, weight: .bold))
                             .foregroundStyle(BrandTheme.textPrimary)
-                        Text("Touch to set personal targets for work minutes or relax ceiling.")
+                        Text("Tap to set targets for work or relax.")
                             .font(BrandTheme.captionFont(size: 12, weight: .regular))
                             .foregroundStyle(BrandTheme.textSecondary)
                     }
                     Spacer()
                 }
-                .neoBrutalCard(offsetColor: BrandTheme.shadowPeach, padding: 14, cornerRadius: 18)
+                .neoBrutalCard(offsetColor: BrandTheme.shadowBlack, padding: 14, cornerRadius: 18)
                 .onTapGesture {
                     onManageGoals()
                 }
@@ -80,12 +80,14 @@ public struct GoalProgressCard: View {
 
 public struct TiltingGoalCardView: View {
     public let evaluation: GoalEvaluationResult
-    public var onSelect: () -> Void
+    public var onSelect: VoidClosure
 
     @State private var dragOffset: CGSize = .zero
     @State private var isDragging: Bool = false
 
-    public init(evaluation: GoalEvaluationResult, onSelect: @escaping () -> Void) {
+    public typealias VoidClosure = () -> Void
+
+    public init(evaluation: GoalEvaluationResult, onSelect: @escaping VoidClosure) {
         self.evaluation = evaluation
         self.onSelect = onSelect
     }
@@ -110,7 +112,7 @@ public struct TiltingGoalCardView: View {
         let backingColor: Color = {
             switch evaluation.goal.type {
             case .dailyWorkTarget: return BrandTheme.shadowMint
-            case .dailyRelaxCeiling: return BrandTheme.shadowPeach
+            case .dailyRelaxCeiling: return BrandTheme.shadowBlack
             case .workToRelaxRatioRange: return BrandTheme.shadowPurple
             }
         }()
@@ -122,7 +124,7 @@ public struct TiltingGoalCardView: View {
                     .foregroundStyle(statusColor)
 
                 Text(evaluation.headline)
-                    .font(BrandTheme.displayFont(size: 15, weight: .bold))
+                    .font(BrandTheme.displayFont(size: 16, weight: .bold))
                     .foregroundStyle(BrandTheme.textPrimary)
 
                 Spacer()

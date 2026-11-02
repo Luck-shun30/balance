@@ -231,14 +231,14 @@ public struct NeoBrutalButtonStyle: ButtonStyle {
     }
 }
 
-// MARK: - Floating Liquid Glass Tab Modifier (from image copy 2 + liquid glass)
+// MARK: - Liquid Glass Material Modifier (SwiftUI Apple HIG / Xcode standard)
 
 public struct LiquidGlassDockModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     public let shape: S
-    public var borderWidth: CGFloat = 1.8
+    public var borderWidth: CGFloat = 0.8
 
-    public init(shape: S, borderWidth: CGFloat = 1.8) {
+    public init(shape: S, borderWidth: CGFloat = 0.8) {
         self.shape = shape
         self.borderWidth = borderWidth
     }
@@ -247,24 +247,18 @@ public struct LiquidGlassDockModifier<S: InsettableShape>: ViewModifier {
         let isDark = (colorScheme == .dark)
         content
             .background {
-                ZStack {
-                    shape
-                        .fill(.ultraThinMaterial)
-                    shape
-                        .fill(isDark ? Color(red: 26.0 / 255.0, green: 26.0 / 255.0, blue: 30.0 / 255.0).opacity(0.85) : Color.white.opacity(0.85))
-                }
+                shape
+                    .fill(.ultraThinMaterial)
             }
             .overlay {
-                // Neo-brutal rim + specular top-edge glow
+                // Specular top-edge gradient glow + fine border
                 ZStack {
-                    shape
-                        .strokeBorder(isDark ? Color(white: 0.3) : Color.black, lineWidth: borderWidth)
                     shape
                         .strokeBorder(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(isDark ? 0.35 : 0.8),
-                                    Color.white.opacity(0.1),
+                                    Color.white.opacity(isDark ? 0.35 : 0.65),
+                                    Color.white.opacity(0.12),
                                     Color.clear
                                 ],
                                 startPoint: .top,
@@ -272,14 +266,18 @@ public struct LiquidGlassDockModifier<S: InsettableShape>: ViewModifier {
                             ),
                             lineWidth: 1.0
                         )
-                        .padding(1)
+                    shape
+                        .strokeBorder(
+                            isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.12),
+                            lineWidth: borderWidth
+                        )
                 }
             }
-            .background(
-                // Hard neo-brutalist offset shadow
-                shape
-                    .fill(Color.black)
-                    .offset(x: 3.5, y: 4)
+            .shadow(
+                color: Color.black.opacity(isDark ? 0.35 : 0.10),
+                radius: 12,
+                x: 0,
+                y: 4
             )
     }
 }

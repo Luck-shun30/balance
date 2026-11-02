@@ -110,7 +110,7 @@ public struct TrendsAnalyticsScreen: View {
                 // Per-App Breakdown for Selected Range
                 appBreakdownCard(report: report)
 
-                Spacer(minLength: 88)
+                Spacer(minLength: 28)
             }
             .padding(.horizontal, BrandTheme.screenGutter)
             .padding(.top, BrandTheme.spacingMD)
@@ -342,73 +342,81 @@ public struct TrendsAnalyticsScreen: View {
             HStack(spacing: BrandTheme.spacingMD) {
                 // Work Column
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         Image(systemName: "briefcase.fill")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(BrandTheme.workGreen)
                         Text("WORK")
-                            .font(BrandTheme.displayFont(size: 11, weight: .bold))
-                            .tracking(0.6)
+                            .font(BrandTheme.displayFont(size: 12, weight: .bold))
+                            .tracking(0.8)
                             .foregroundStyle(BrandTheme.workGreen)
                     }
 
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(DurationFormatting.shortHoursMinutes(minutes: report.totalWorkMinutes))
-                            .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                            .font(BrandTheme.roundedMetricFont(size: 22, weight: .bold))
                             .foregroundStyle(BrandTheme.textPrimary)
                         Text("total")
-                            .font(BrandTheme.captionFont(size: 11, weight: .regular))
+                            .font(BrandTheme.captionFont(size: 12, weight: .regular))
                             .foregroundStyle(BrandTheme.textSecondary)
                     }
 
                     Text("Avg \(DurationFormatting.shortHoursMinutes(minutes: report.dailyAverageWorkMinutes)) / day")
-                        .font(BrandTheme.captionFont(size: 11, weight: .semibold).monospacedDigit())
+                        .font(BrandTheme.captionFont(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(BrandTheme.textSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(BrandTheme.shadowMint.opacity(0.35))
+                        .fill(BrandTheme.raisedSurface)
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(Color.black, lineWidth: 1.2)
+                                .fill(BrandTheme.workGreen.opacity(0.08))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(BrandTheme.cardBorder.opacity(0.6), lineWidth: 1.2)
                         )
                 )
 
                 // Relax Column
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         Image(systemName: "cup.and.saucer.fill")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(BrandTheme.relaxNeutral)
                         Text("RELAX")
-                            .font(BrandTheme.displayFont(size: 11, weight: .bold))
-                            .tracking(0.6)
+                            .font(BrandTheme.displayFont(size: 12, weight: .bold))
+                            .tracking(0.8)
                             .foregroundStyle(BrandTheme.relaxNeutral)
                     }
 
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(DurationFormatting.shortHoursMinutes(minutes: report.totalRelaxMinutes))
-                            .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                            .font(BrandTheme.roundedMetricFont(size: 22, weight: .bold))
                             .foregroundStyle(BrandTheme.textPrimary)
                         Text("total")
-                            .font(BrandTheme.captionFont(size: 11, weight: .regular))
+                            .font(BrandTheme.captionFont(size: 12, weight: .regular))
                             .foregroundStyle(BrandTheme.textSecondary)
                     }
 
                     Text("Avg \(DurationFormatting.shortHoursMinutes(minutes: report.dailyAverageRelaxMinutes)) / day")
-                        .font(BrandTheme.captionFont(size: 11, weight: .semibold).monospacedDigit())
+                        .font(BrandTheme.captionFont(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(BrandTheme.textSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(BrandTheme.shadowPeach.opacity(0.35))
+                        .fill(BrandTheme.raisedSurface)
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(Color.black, lineWidth: 1.2)
+                                .fill(BrandTheme.relaxNeutral.opacity(0.08))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(BrandTheme.cardBorder.opacity(0.6), lineWidth: 1.2)
                         )
                 )
             }

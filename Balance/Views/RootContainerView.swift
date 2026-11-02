@@ -42,6 +42,18 @@ public struct RootContainerView: View {
         }
         .onAppear {
             let args = ProcessInfo.processInfo.arguments
+            if args.contains("--tab-trends") {
+                store.selectedTab = .trends
+            } else if args.contains("--tab-settings") {
+                store.selectedTab = .settings
+            } else if args.contains("--tab-overview") {
+                store.selectedTab = .overview
+            }
+            if args.contains("--theme-light") {
+                store.preferences.appearance = .light
+            } else if args.contains("--theme-dark") {
+                store.preferences.appearance = .dark
+            }
             if args.contains("--open-apps-sheet") {
                 showAppClassificationSheet = true
             } else if args.contains("--open-goals-sheet") {
@@ -74,82 +86,106 @@ public struct RootContainerView: View {
         }
     }
 
-    private var mainThreeTabShell: some View {
-        ZStack(alignment: .bottom) {
-            Group {
-                switch store.selectedTab {
-                case .overview:
-                    OverviewScreen(
-                        onOpenAppClassification: { showAppClassificationSheet = true },
-                        onOpenGoals: { showGoalsSheet = true },
-                        onOpenManualAdjustments: { showManualAdjustmentsSheet = true },
-                        onOpenPermissionsInfo: { showPermissionsInfoSheet = true }
-                    )
-                case .trends:
-                    TrendsAnalyticsScreen(
-                        onOpenAppClassification: { showAppClassificationSheet = true },
-                        onOpenGoals: { showGoalsSheet = true },
-                        onOpenManualAdjustments: { showManualAdjustmentsSheet = true },
-                        onOpenPermissionsInfo: { showPermissionsInfoSheet = true }
-                    )
-                case .settings:
-                    SettingsScreen(
-                        onOpenAppClassification: { showAppClassificationSheet = true },
-                        onOpenGoals: { showGoalsSheet = true },
-                        onOpenManualAdjustments: { showManualAdjustmentsSheet = true }
-                    )
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    @Environment(\.colorScheme) private var colorScheme
 
-            // Selective Liquid Glass Floating Bottom Tab Bar
-            floatingBottomTabBar
-                .padding(.horizontal, 24)
-                .padding(.bottom, 8)
-        }
-        .background(BrandTheme.canvasMidnight.ignoresSafeArea())
+    private var mainThreeTabShell: some View {
+        currentTabContent
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                dockedLiquidGlassNavBar
+            }
+            .background(BrandTheme.canvasMidnight.ignoresSafeArea())
     }
 
-    private var floatingBottomTabBar: some View {
-        HStack(spacing: 6) {
-            ForEach(AppDataStore.AppTab.allCases) { tab in
-                let isSelected = (store.selectedTab == tab)
-                Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
-                        store.selectedTab = tab
-                    }
-                    store.triggerHaptic(.selection)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: tab.symbolName)
-                            .font(.system(size: 16, weight: isSelected ? .bold : .semibold))
-                        if isSelected {
-                            Text(tab.title)
-                                .font(BrandTheme.displayFont(size: 14, weight: .bold))
-                                .transition(.scale(scale: 0.9).combined(with: .opacity))
-                        }
-                    }
-                    .foregroundStyle(isSelected ? Color.white : BrandTheme.inkBlack)
-                    .padding(.horizontal, isSelected ? 18 : 14)
-                    .padding(.vertical, 11)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(Color.black)
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(Color.white.opacity(0.25), lineWidth: 0.8)
-                                )
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(tab.title) Tab")
-                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-            }
+    @ViewBuilder
+    private var currentTabContent: some View {
+        switch store.selectedTab {
+        case .overview:
+            OverviewScreen(
+                onOpenAppClassification: { showAppClassificationSheet = true },
+                onOpenGoals: { showGoalsSheet = true },
+                onOpenManualAdjustments: { showManualAdjustmentsSheet = true },
+                onOpenPermissionsInfo: { showPermissionsInfoSheet = true }
+            )
+        case .trends:
+            TrendsAnalyticsScreen(
+                onOpenAppClassification: { showAppClassificationSheet = true },
+                onOpenGoals: { showGoalsSheet = true },
+                onOpenManualAdjustments: { showManualAdjustmentsSheet = true },
+                onOpenPermissionsInfo: { showPermissionsInfoSheet = true }
+            )
+        case .settings:
+            SettingsScreen(
+                onOpenAppClassification: { showAppClassificationSheet = true },
+                onOpenGoals: { showGoalsSheet = true },
+                onOpenManualAdjustments: { showManualAdjustmentsSheet = true }
+            )
         }
-        .padding(6)
-        .selectiveGlass(in: Capsule())
+    }
+
+    private var activeTabPillBg: Color {
+        colorScheme == .dark
+            ? Color(red: 45.0 / 255.0, green: 45.0 / 255.0, blue: 52.0 / 255.0)
+            : Color.black
+    }
+
+    private var dockedLiquidGlassNavBar: some View {
+        VStack(spacing: 0) {
+            // Inner Liquid Glass Capsule Dock (matching image copy 2.png + Xcode SwiftUI liquid glass)
+            HStack(spacing: 8) {
+                ForEach(AppDataStore.AppTab.allCases) { tab in
+                    let isSelected = (store.selectedTab == tab)
+                    Button {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                            store.selectedTab = tab
+                        }
+                        store.triggerHaptic(.selection)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: tab.symbolName)
+                                .font(.system(size: 16, weight: isSelected ? .bold : .semibold))
+                            if isSelected {
+                                Text(tab.title)
+                                    .font(BrandTheme.displayFont(size: 14, weight: .bold))
+                                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                            }
+                        }
+                        .foregroundStyle(isSelected ? Color.white : BrandTheme.textPrimary)
+                        .padding(.horizontal, isSelected ? 18 : 14)
+                        .padding(.vertical, 10)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(activeTabPillBg)
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.35 : 0.2), lineWidth: 0.8)
+                                    )
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(tab.title) Tab")
+                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                }
+            }
+            .padding(6)
+            .selectiveGlass(in: Capsule())
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+        }
+        .frame(maxWidth: .infinity)
+        .background {
+            // Docked glass shelf spanning through safe area at the bottom
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .ignoresSafeArea(edges: .bottom)
+                .overlay(alignment: .top) {
+                    Divider()
+                        .opacity(colorScheme == .dark ? 0.25 : 0.15)
+                }
+        }
     }
 
     private var permissionsExplainerSheet: some View {

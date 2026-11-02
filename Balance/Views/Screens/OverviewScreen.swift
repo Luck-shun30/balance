@@ -44,8 +44,8 @@ public struct OverviewScreen: View {
                             .foregroundStyle(BrandTheme.textPrimary)
                             .accessibilityAddTraits(.isHeader)
 
-                        Text("Daily Work to Relax Rhythm")
-                            .font(BrandTheme.displayFont(size: 14, weight: .regular))
+                        Text("Work & Relax Rhythm")
+                            .font(BrandTheme.displayFont(size: 14, weight: .medium))
                             .foregroundStyle(BrandTheme.textSecondary)
                     }
 
@@ -157,7 +157,7 @@ public struct OverviewScreen: View {
                     .buttonStyle(.plain)
                 }
 
-                Spacer(minLength: 96)
+                Spacer(minLength: 28)
             }
             .padding(.horizontal, BrandTheme.screenGutter)
             .padding(.top, BrandTheme.spacingMD)
