@@ -122,9 +122,9 @@ public final class AppDataStore: ObservableObject {
 
         public var symbolName: String {
             switch self {
-            case .overview: return "gauge.with.dots.needle.bottom.50percent"
-            case .trends: return "chart.bar.xaxis"
-            case .settings: return "gearshape"
+            case .overview: return "clock.fill"
+            case .trends: return "chart.bar.fill"
+            case .settings: return "gearshape.fill"
             }
         }
     }

@@ -87,12 +87,16 @@ public struct RootContainerView: View {
     }
 
     @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var tabNamespace
 
     private var mainThreeTabShell: some View {
         currentTabContent
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                dockedLiquidGlassNavBar
+                liquidGlassFullWidthTabBar
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 6)
             }
             .background(BrandTheme.canvasMidnight.ignoresSafeArea())
     }
@@ -123,69 +127,120 @@ public struct RootContainerView: View {
         }
     }
 
-    private var activeTabPillBg: Color {
-        colorScheme == .dark
-            ? Color(red: 45.0 / 255.0, green: 45.0 / 255.0, blue: 52.0 / 255.0)
-            : Color.black
-    }
-
-    private var dockedLiquidGlassNavBar: some View {
-        VStack(spacing: 0) {
-            // Inner Liquid Glass Capsule Dock (matching image copy 2.png + Xcode SwiftUI liquid glass)
-            HStack(spacing: 8) {
-                ForEach(AppDataStore.AppTab.allCases) { tab in
-                    let isSelected = (store.selectedTab == tab)
-                    Button {
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
-                            store.selectedTab = tab
-                        }
-                        store.triggerHaptic(.selection)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: tab.symbolName)
-                                .font(.system(size: 16, weight: isSelected ? .bold : .semibold))
-                            if isSelected {
-                                Text(tab.title)
-                                    .font(BrandTheme.displayFont(size: 14, weight: .bold))
-                                    .transition(.scale(scale: 0.9).combined(with: .opacity))
-                            }
-                        }
-                        .foregroundStyle(isSelected ? Color.white : BrandTheme.textPrimary)
-                        .padding(.horizontal, isSelected ? 18 : 14)
-                        .padding(.vertical, 10)
-                        .background {
-                            if isSelected {
-                                Capsule()
-                                    .fill(activeTabPillBg)
-                                    .overlay(
-                                        Capsule()
-                                            .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.35 : 0.2), lineWidth: 0.8)
-                                    )
-                            }
-                        }
+    private var liquidGlassFullWidthTabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(AppDataStore.AppTab.allCases) { tab in
+                let isSelected = (store.selectedTab == tab)
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
+                        store.selectedTab = tab
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(tab.title) Tab")
-                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                    store.triggerHaptic(.selection)
+                } label: {
+                    ZStack {
+                        // Active Tab Pill Backing (matching user reference screenshot)
+                        if isSelected {
+                            Capsule()
+                                .fill(colorScheme == .dark ? Color.black.opacity(0.40) : Color.black.opacity(0.08))
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(
+                                            LinearGradient(
+                                                colors: [
+                                                    Color.white.opacity(colorScheme == .dark ? 0.30 : 0.55),
+                                                    Color.white.opacity(0.08),
+                                                    Color.clear
+                                                ],
+                                                startPoint: .top,
+                                                endPoint: .bottom
+                                            ),
+                                            lineWidth: 1.0
+                                        )
+                                )
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 3)
+                                .matchedGeometryEffect(id: "activeTabCapsule", in: tabNamespace)
+                        }
+
+                        // Tab Item Contents: Icon on Top, Label Below (matching user reference screenshot)
+                        VStack(spacing: 3) {
+                            if isSelected {
+                                ZStack {
+                                    Circle()
+                                        .fill(BrandTheme.workGreen)
+                                        .frame(width: 32, height: 32)
+                                    Image(systemName: tab.symbolName)
+                                        .font(.system(size: 15, weight: .bold))
+                                        .foregroundStyle(Color.black)
+                                }
+                                .frame(height: 32)
+
+                                Text(tab.title)
+                                    .font(BrandTheme.displayFont(size: 11, weight: .bold))
+                                    .foregroundStyle(BrandTheme.workGreen)
+                            } else {
+                                ZStack {
+                                    Image(systemName: tab.symbolName)
+                                        .font(.system(size: 20, weight: .semibold))
+                                        .foregroundStyle(colorScheme == .dark ? Color.white : Color(red: 22.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0))
+                                }
+                                .frame(height: 32)
+
+                                Text(tab.title)
+                                    .font(BrandTheme.displayFont(size: 11, weight: .semibold))
+                                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.85) : Color(red: 65.0 / 255.0, green: 65.0 / 255.0, blue: 72.0 / 255.0))
+                            }
+                        }
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(tab.title) Tab")
+                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
-            .padding(6)
-            .selectiveGlass(in: Capsule())
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 6)
         }
+        .padding(5)
+        .frame(height: 66)
         .frame(maxWidth: .infinity)
         .background {
-            // Docked glass shelf spanning through safe area at the bottom
-            Rectangle()
+            // Apple Native Liquid Glass Material
+            Capsule()
                 .fill(.ultraThinMaterial)
-                .ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .top) {
-                    Divider()
-                        .opacity(colorScheme == .dark ? 0.25 : 0.15)
-                }
         }
+        .overlay {
+            // Specular top-edge gradient glow + fine rim
+            ZStack {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color.white.opacity(colorScheme == .dark ? 0.65 : 0.85), location: 0.0),
+                                .init(color: Color.white.opacity(colorScheme == .dark ? 0.22 : 0.35), location: 0.35),
+                                .init(color: Color.white.opacity(0.04), location: 0.7),
+                                .init(color: Color.clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1.2
+                    )
+
+                Capsule()
+                    .strokeBorder(
+                        colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10),
+                        lineWidth: 0.8
+                    )
+            }
+        }
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.14),
+            radius: 20,
+            x: 0,
+            y: 8
+        )
     }
 
     private var permissionsExplainerSheet: some View {
