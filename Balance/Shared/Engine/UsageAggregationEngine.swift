@@ -96,9 +96,41 @@ public struct AppUsageItemSummary: Identifiable, Equatable, Sendable {
     public var symbolName: String
     public var classification: AppCategoryClass
     public var durationSeconds: Int
+    public var deviceName: String
+    public var deviceIcon: String
 
     public var id: String { stableTokenID }
     public var durationMinutes: Int { Int((Double(durationSeconds) / 60.0).rounded()) }
+
+    public var isWebsite: Bool {
+        stableTokenID.contains("web.") || displayName.contains(".com") || displayName.contains(".org") || displayName.contains(".net") || displayName.contains(".io")
+    }
+
+    public var deviceBadge: String {
+        deviceName
+    }
+
+    public init(
+        stableTokenID: String,
+        displayName: String,
+        categoryName: String,
+        symbolName: String,
+        classification: AppCategoryClass,
+        durationSeconds: Int,
+        deviceName: String? = nil,
+        deviceIcon: String? = nil
+    ) {
+        self.stableTokenID = stableTokenID
+        self.displayName = displayName
+        self.categoryName = categoryName
+        self.symbolName = symbolName
+        self.classification = classification
+        self.durationSeconds = durationSeconds
+
+        let isWeb = stableTokenID.contains("web.") || displayName.contains(".com") || displayName.contains(".org") || displayName.contains(".net") || displayName.contains(".io")
+        self.deviceName = deviceName ?? (isWeb ? "Web" : "iPhone")
+        self.deviceIcon = deviceIcon ?? (isWeb ? "globe" : "iphone")
+    }
 }
 
 public enum GoalAdherenceStatus: String, Codable, Equatable, Sendable {
@@ -348,6 +380,28 @@ public struct UsageAggregationEngine: Sendable {
         return slices
     }
 
+    /// Splits one app's recorded seconds into Work, Relax, Unclassified and Excluded parts.
+    /// When the app has a work split (Split Time), that share overrides its plain class.
+    public static func allocateSeconds(
+        _ seconds: Int,
+        classification: AppCategoryClass,
+        workSplitPercent: Double? = nil
+    ) -> (work: Int, relax: Int, unclassified: Int, excluded: Int) {
+        guard seconds > 0 else { return (0, 0, 0, 0) }
+        if classification == .excluded { return (0, 0, 0, seconds) }
+        if let workSplitPercent {
+            let clamped = min(100.0, max(0.0, workSplitPercent))
+            let work = Int((Double(seconds) * clamped / 100.0).rounded())
+            return (work, seconds - work, 0, 0)
+        }
+        switch classification {
+        case .work: return (seconds, 0, 0, 0)
+        case .relax: return (0, seconds, 0, 0)
+        case .unclassified: return (0, 0, seconds, 0)
+        case .excluded: return (0, 0, 0, seconds)
+        }
+    }
+
     // MARK: - 3. Single Local Day Breakdown
 
     public static func summarizeDay(
@@ -371,18 +425,14 @@ public struct UsageAggregationEngine: Sendable {
         for bucket in deduplicatedBuckets {
             guard bucket.intervalEnd > dayStart && bucket.intervalStart < dayEnd else { continue }
             let daySlices = splitBucketByLocalDays(bucket, calendar: calendar)
+            let appClass = classifications[bucket.appTokenID]?.classification ?? .unclassified
+            let appSplit = classifications[bucket.appTokenID]?.workSplitPercent
             for slice in daySlices where slice.day == localDay {
-                let category = classifications[bucket.appTokenID]?.classification ?? .unclassified
-                switch category {
-                case .work:
-                    rawWorkSeconds += slice.seconds
-                case .relax:
-                    rawRelaxSeconds += slice.seconds
-                case .unclassified:
-                    unclassifiedSeconds += slice.seconds
-                case .excluded:
-                    excludedSeconds += slice.seconds
-                }
+                let parts = allocateSeconds(slice.seconds, classification: appClass, workSplitPercent: appSplit)
+                rawWorkSeconds += parts.work
+                rawRelaxSeconds += parts.relax
+                unclassifiedSeconds += parts.unclassified
+                excludedSeconds += parts.excluded
             }
         }
 
@@ -793,12 +843,14 @@ public struct UsageAggregationEngine: Sendable {
                     let fraction = span > 0 ? overlapEnd.timeIntervalSince(overlapStart) / span : 0
                     let sec = Int((Double(bucket.sourceDurationSeconds) * fraction).rounded())
                     let cls = classifications[bucket.appTokenID]?.classification ?? .unclassified
-                    switch cls {
-                    case .work: hourWorkSec += sec
-                    case .relax: hourRelaxSec += sec
-                    case .unclassified: hourUnclassifiedSec += sec
-                    case .excluded: break
-                    }
+                    let parts = allocateSeconds(
+                        sec,
+                        classification: cls,
+                        workSplitPercent: classifications[bucket.appTokenID]?.workSplitPercent
+                    )
+                    hourWorkSec += parts.work
+                    hourRelaxSec += parts.relax
+                    hourUnclassifiedSec += parts.unclassified
                 }
             }
 
@@ -1375,9 +1427,29 @@ public struct UsageAggregationEngine: Sendable {
         let allTokenIDs = Set(classifications.keys).union(secondsByToken.keys)
         var items: [AppUsageItemSummary] = []
 
+        let legacyTokens: Set<String> = [
+            "token.app.code_editor", "token.app.task_tracker", "token.app.design_studio",
+            "token.app.documents", "token.app.team_chat", "token.app.passwords",
+            "token.app.podcasts", "token.app.streaming", "token.app.social",
+            "token.app.browser", "token.app.games", "token.app.photos", "token.app.maps"
+        ]
+        let legacyNames: Set<String> = [
+            "Audio & Podcasts", "Audio and Podcast", "Browser & Reading", "Browsing and Reading",
+            "Code & Terminal", "Phone and Terminal", "Design Studio", "Documents & Notes", "Document Notes",
+            "Maps & Navigation", "Maps and Navigation", "Photo & Stories", "Photo and Stories",
+            "Project Planner", "Security & Passwords", "Security and Passwords", "Social Feed",
+            "Strategy & Games", "Strategy and Games", "Team Chat", "Video Streaming", "Team Chat and Video Streaming"
+        ]
+
         for tokenID in allTokenIDs {
+            if legacyTokens.contains(tokenID) || (tokenID.hasPrefix("token.app.") && !tokenID.contains("token.app.xyz")) {
+                continue
+            }
             let secs = secondsByToken[tokenID] ?? 0
             if let cls = classifications[tokenID] {
+                if legacyNames.contains(cls.displayName) {
+                    continue
+                }
                 items.append(
                     AppUsageItemSummary(
                         stableTokenID: tokenID,
@@ -1385,7 +1457,9 @@ public struct UsageAggregationEngine: Sendable {
                         categoryName: cls.categoryName,
                         symbolName: cls.symbolName,
                         classification: cls.classification,
-                        durationSeconds: secs
+                        durationSeconds: secs,
+                        deviceName: cls.deviceName,
+                        deviceIcon: cls.deviceIcon
                     )
                 )
             } else {

@@ -8,6 +8,12 @@
 
 /* Begin PBXBuildFile section */
 		D627A70D30948D45006BDBD1 /* BalanceWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D627A70130948D45006BDBD1 /* BalanceWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D627A80230948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */; };
+		D627A80330948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */; };
+		D627A80430948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */; };
+		D627A80530948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */; };
+		D627A81730948D45006BDBD1 /* BalanceDeviceMonitor.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D627A81030948D45006BDBD1 /* BalanceDeviceMonitor.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D627A82730948D45006BDBD1 /* BalanceActivityReport.appex in Embed ExtensionKit Extensions */ = {isa = PBXBuildFile; fileRef = D627A82030948D45006BDBD1 /* BalanceActivityReport.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -32,6 +38,20 @@
 			remoteGlobalIDString = D627A70630948D45006BDBD1;
 			remoteInfo = BalanceWidgetsExtension;
 		};
+		D627A81530948D45006BDBD1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D627A6B830948D43006BDBD1 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D627A81B30948D45006BDBD1;
+			remoteInfo = BalanceDeviceMonitor;
+		};
+		D627A82530948D45006BDBD1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D627A6B830948D43006BDBD1 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D627A82B30948D45006BDBD1;
+			remoteInfo = BalanceActivityReport;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -42,8 +62,20 @@
 			dstSubfolderSpec = 13;
 			files = (
 				D627A70D30948D45006BDBD1 /* BalanceWidgetsExtension.appex in Embed Foundation Extensions */,
+				D627A81730948D45006BDBD1 /* BalanceDeviceMonitor.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D627A82C30948D45006BDBD1 /* Embed ExtensionKit Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(EXTENSIONS_FOLDER_PATH)";
+			dstSubfolderSpec = 16;
+			files = (
+				D627A82730948D45006BDBD1 /* BalanceActivityReport.appex in Embed ExtensionKit Extensions */,
+			);
+			name = "Embed ExtensionKit Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -53,6 +85,9 @@
 		D627A6D230948D45006BDBD1 /* BalanceTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BalanceTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D627A6DC30948D45006BDBD1 /* BalanceUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BalanceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D627A70130948D45006BDBD1 /* BalanceWidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BalanceWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeMonitorBridge.swift; sourceTree = "<group>"; };
+		D627A81030948D45006BDBD1 /* BalanceDeviceMonitor.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BalanceDeviceMonitor.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D627A82030948D45006BDBD1 /* BalanceActivityReport.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.extensionkit-extension"; includeInIndex = 0; path = BalanceActivityReport.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -74,6 +109,16 @@
 		D627A70230948D45006BDBD1 /* BalanceWidgets */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = BalanceWidgets;
+			sourceTree = "<group>";
+		};
+		D627A81130948D45006BDBD1 /* BalanceDeviceMonitor */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BalanceDeviceMonitor;
+			sourceTree = "<group>";
+		};
+		D627A82130948D45006BDBD1 /* BalanceActivityReport */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BalanceActivityReport;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -107,13 +152,30 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D627A81330948D45006BDBD1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D627A82330948D45006BDBD1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		D627A6B730948D43006BDBD1 = {
 			isa = PBXGroup;
 			children = (
+				D627A80630948D45006BDBD1 /* SharedKit */,
 				D627A70230948D45006BDBD1 /* BalanceWidgets */,
+				D627A81130948D45006BDBD1 /* BalanceDeviceMonitor */,
+				D627A82130948D45006BDBD1 /* BalanceActivityReport */,
 				D627A6C230948D43006BDBD1 /* Balance */,
 				D627A6D530948D45006BDBD1 /* BalanceTests */,
 				D627A6DF30948D45006BDBD1 /* BalanceUITests */,
@@ -125,11 +187,21 @@
 			isa = PBXGroup;
 			children = (
 				D627A70130948D45006BDBD1 /* BalanceWidgetsExtension.appex */,
+				D627A81030948D45006BDBD1 /* BalanceDeviceMonitor.appex */,
+				D627A82030948D45006BDBD1 /* BalanceActivityReport.appex */,
 				D627A6C030948D43006BDBD1 /* Balance.app */,
 				D627A6D230948D45006BDBD1 /* BalanceTests.xctest */,
 				D627A6DC30948D45006BDBD1 /* BalanceUITests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		D627A80630948D45006BDBD1 /* SharedKit */ = {
+			isa = PBXGroup;
+			children = (
+				D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */,
+			);
+			path = SharedKit;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -143,11 +215,14 @@
 				D627A6BD30948D43006BDBD1 /* Frameworks */,
 				D627A6BE30948D43006BDBD1 /* Resources */,
 				D627A70C30948D45006BDBD1 /* Embed Foundation Extensions */,
+				D627A82C30948D45006BDBD1 /* Embed ExtensionKit Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				D627A70830948D45006BDBD1 /* PBXTargetDependency */,
+				D627A81630948D45006BDBD1 /* PBXTargetDependency */,
+				D627A82630948D45006BDBD1 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				D627A6C230948D43006BDBD1 /* Balance */,
@@ -227,6 +302,50 @@
 			productReference = D627A70130948D45006BDBD1 /* BalanceWidgetsExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		D627A81B30948D45006BDBD1 /* BalanceDeviceMonitor */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D627A81A30948D45006BDBD1 /* Build configuration list for PBXNativeTarget "BalanceDeviceMonitor" */;
+			buildPhases = (
+				D627A81230948D45006BDBD1 /* Sources */,
+				D627A81330948D45006BDBD1 /* Frameworks */,
+				D627A81430948D45006BDBD1 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				D627A81130948D45006BDBD1 /* BalanceDeviceMonitor */,
+			);
+			name = BalanceDeviceMonitor;
+			packageProductDependencies = (
+			);
+			productName = BalanceDeviceMonitor;
+			productReference = D627A81030948D45006BDBD1 /* BalanceDeviceMonitor.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		D627A82B30948D45006BDBD1 /* BalanceActivityReport */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D627A82A30948D45006BDBD1 /* Build configuration list for PBXNativeTarget "BalanceActivityReport" */;
+			buildPhases = (
+				D627A82230948D45006BDBD1 /* Sources */,
+				D627A82330948D45006BDBD1 /* Frameworks */,
+				D627A82430948D45006BDBD1 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				D627A82130948D45006BDBD1 /* BalanceActivityReport */,
+			);
+			name = BalanceActivityReport;
+			packageProductDependencies = (
+			);
+			productName = BalanceActivityReport;
+			productReference = D627A82030948D45006BDBD1 /* BalanceActivityReport.appex */;
+			productType = "com.apple.product-type.extensionkit-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -251,6 +370,12 @@
 					D627A70630948D45006BDBD1 = {
 						CreatedOnToolsVersion = 26.6;
 					};
+					D627A81B30948D45006BDBD1 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					D627A82B30948D45006BDBD1 = {
+						CreatedOnToolsVersion = 26.6;
+					};
 				};
 			};
 			buildConfigurationList = D627A6BB30948D43006BDBD1 /* Build configuration list for PBXProject "Balance" */;
@@ -268,6 +393,8 @@
 			projectRoot = "";
 			targets = (
 				D627A70630948D45006BDBD1 /* BalanceWidgetsExtension */,
+				D627A81B30948D45006BDBD1 /* BalanceDeviceMonitor */,
+				D627A82B30948D45006BDBD1 /* BalanceActivityReport */,
 				D627A6BF30948D43006BDBD1 /* Balance */,
 				D627A6D130948D45006BDBD1 /* BalanceTests */,
 				D627A6DB30948D45006BDBD1 /* BalanceUITests */,
@@ -304,6 +431,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D627A81430948D45006BDBD1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D627A82430948D45006BDBD1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -311,6 +452,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D627A80230948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -332,6 +474,23 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D627A80330948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D627A81230948D45006BDBD1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D627A80430948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D627A82230948D45006BDBD1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D627A80530948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -352,6 +511,16 @@
 			isa = PBXTargetDependency;
 			target = D627A70630948D45006BDBD1 /* BalanceWidgetsExtension */;
 			targetProxy = D627A70730948D45006BDBD1 /* PBXContainerItemProxy */;
+		};
+		D627A81630948D45006BDBD1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D627A81B30948D45006BDBD1 /* BalanceDeviceMonitor */;
+			targetProxy = D627A81530948D45006BDBD1 /* PBXContainerItemProxy */;
+		};
+		D627A82630948D45006BDBD1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D627A82B30948D45006BDBD1 /* BalanceActivityReport */;
+			targetProxy = D627A82530948D45006BDBD1 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -391,7 +560,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = 688943X6Q8;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -455,7 +624,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = 688943X6Q8;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -485,7 +654,7 @@
 				CODE_SIGN_ENTITLEMENTS = Balance/Balance.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 688943X6Q8;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleURLTypes = "{\n    CFBundleURLName = \"balance.workrelaxratio\";\n    CFBundleURLSchemes =     (\n        workrelax\n    );\n}";
@@ -499,7 +668,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = balance.Balance;
+				PRODUCT_BUNDLE_IDENTIFIER = com.projectstreak.balance.dev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -519,7 +688,7 @@
 				CODE_SIGN_ENTITLEMENTS = Balance/Balance.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 688943X6Q8;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleURLTypes = "{\n    CFBundleURLName = \"balance.workrelaxratio\";\n    CFBundleURLSchemes =     (\n        workrelax\n    );\n}";
@@ -533,7 +702,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = balance.Balance;
+				PRODUCT_BUNDLE_IDENTIFIER = com.projectstreak.balance.dev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -551,7 +720,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 688943X6Q8;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
 				MARKETING_VERSION = 1.0;
@@ -573,7 +742,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 688943X6Q8;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
 				MARKETING_VERSION = 1.0;
@@ -594,7 +763,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 688943X6Q8;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = balance.BalanceUITests;
@@ -614,7 +783,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 688943X6Q8;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = balance.BalanceUITests;
@@ -632,9 +801,10 @@
 		D627A70930948D45006BDBD1 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BalanceWidgets/BalanceWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 688943X6Q8;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "BalanceWidgets-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -644,7 +814,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = balance.Balance.BalanceWidgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.projectstreak.balance.dev.balancewidgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -658,9 +828,10 @@
 		D627A70A30948D45006BDBD1 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BalanceWidgets/BalanceWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = 688943X6Q8;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "BalanceWidgets-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -670,8 +841,120 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = balance.Balance.BalanceWidgets;
+				PRODUCT_BUNDLE_IDENTIFIER = com.projectstreak.balance.dev.balancewidgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		D627A81830948D45006BDBD1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BalanceDeviceMonitor/BalanceDeviceMonitor.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "BalanceDeviceMonitor-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.projectstreak.balance.dev.devicemonitor;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D627A81930948D45006BDBD1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BalanceDeviceMonitor/BalanceDeviceMonitor.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "BalanceDeviceMonitor-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.projectstreak.balance.dev.devicemonitor;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		D627A82830948D45006BDBD1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BalanceActivityReport/BalanceActivityReport.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "BalanceActivityReport-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.projectstreak.balance.dev.activityreport;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D627A82930948D45006BDBD1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = BalanceActivityReport/BalanceActivityReport.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = V6F94M3SXU;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "BalanceActivityReport-Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.projectstreak.balance.dev.activityreport;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -725,6 +1008,24 @@
 			buildConfigurations = (
 				D627A70930948D45006BDBD1 /* Debug */,
 				D627A70A30948D45006BDBD1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D627A81A30948D45006BDBD1 /* Build configuration list for PBXNativeTarget "BalanceDeviceMonitor" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D627A81830948D45006BDBD1 /* Debug */,
+				D627A81930948D45006BDBD1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D627A82A30948D45006BDBD1 /* Build configuration list for PBXNativeTarget "BalanceActivityReport" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D627A82830948D45006BDBD1 /* Debug */,
+				D627A82930948D45006BDBD1 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

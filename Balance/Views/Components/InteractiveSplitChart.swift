@@ -178,7 +178,7 @@ public struct InteractiveSplitChart: View {
                                 .foregroundStyle(BrandTheme.textPrimary)
                         }
                         if selected.unclassifiedMinutes > 0 {
-                            Text("Unclassified: \(DurationFormatting.shortHoursMinutes(minutes: selected.unclassifiedMinutes))")
+                            Text("Other: \(DurationFormatting.shortHoursMinutes(minutes: selected.unclassifiedMinutes))")
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(BrandTheme.textSecondary)
                         }

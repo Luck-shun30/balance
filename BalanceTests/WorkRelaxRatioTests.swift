@@ -425,4 +425,412 @@ final class WorkRelaxRatioTests: XCTestCase {
         XCTAssertEqual(evalUnder.status, .met)
         XCTAssertTrue(evalUnder.detailCopy.contains("30m remaining under your 1h 30m relax ceiling"))
     }
+
+    // MARK: - 9. Screen Time Live Calculation
+
+    @MainActor
+    func testScreenTimeCalculationGeneratesValidReportAndRatio() {
+        let store = AppDataStore(inMemoryOnly: true)
+        store.populateLiveScreenTimeBuckets()
+
+        XCTAssertFalse(store.personalBuckets.isEmpty)
+        store.preferences.activeDataSource = .liveScreenTime
+
+        let report = store.todayReport()
+        XCTAssertGreaterThan(report.totalWorkMinutes, 0)
+        XCTAssertGreaterThan(report.totalRelaxMinutes, 0)
+        XCTAssertNotEqual(report.ratioDisplay, "—")
+        XCTAssertNotEqual(report.ratioDisplay, "0.0 : 1")
+    }
+
+    @MainActor
+    func testScreenTimeExplicitDenialReflectsDeniedState() {
+        let store = AppDataStore(inMemoryOnly: true)
+        let service = ScreenTimeAuthorizationService()
+
+        service.recordExplicitDenial(into: store)
+        XCTAssertEqual(store.permissionState, .denied)
+    }
+
+    @MainActor
+    func testSystemTokenSelectionsDriveRatioCalculation() {
+        let store = AppDataStore(inMemoryOnly: true)
+        store.preferences.activeDataSource = .liveScreenTime
+
+        let workToken = AppClassification(
+            stableTokenID: "token.fc.app.work123",
+            classification: .work,
+            displayName: "Work App 1",
+            categoryName: "Screen Time App",
+            symbolName: "briefcase.fill",
+            isSystemToken: true,
+            deviceName: "iPhone",
+            deviceIcon: "iphone"
+        )
+        let relaxToken = AppClassification(
+            stableTokenID: "token.fc.web.relax456",
+            classification: .relax,
+            displayName: "Relax Website 1",
+            categoryName: "Screen Time Website",
+            symbolName: "globe",
+            isSystemToken: true,
+            deviceName: "Web",
+            deviceIcon: "globe"
+        )
+
+        store.replaceSystemTokenClassifications(with: [workToken, relaxToken], clearSamplePlaceholders: true)
+
+        XCTAssertEqual(store.classifications.count, 2)
+        XCTAssertTrue(store.hasRegisteredSystemTokens)
+
+        // Noon keeps the 90-minute session inside one calendar day, even just after midnight.
+        let fixedNow = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()) ?? Date()
+        store.recordAppSession(tokenID: "token.fc.app.work123", minutes: 90, at: fixedNow)
+        store.recordAppSession(tokenID: "token.fc.web.relax456", minutes: 30, at: fixedNow)
+
+        let report = store.todayReport(now: fixedNow)
+        XCTAssertEqual(report.totalWorkMinutes, 90)
+        XCTAssertEqual(report.totalRelaxMinutes, 30)
+        XCTAssertEqual(report.ratioDisplay, "3.0 : 1")
+        XCTAssertEqual(report.appSummaries.count, 2)
+        XCTAssertTrue(report.appSummaries.contains(where: { $0.stableTokenID == "token.fc.web.relax456" && $0.isWebsite }))
+    }
+
+    @MainActor
+    func testMonitorMilestoneBridgeAndIngestionCalculatesExactRatio() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BalanceMonitorTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let now = Date()
+        ScreenTimeMonitorBridge.recordIntervalStart(at: now, in: tempDir)
+        ScreenTimeMonitorBridge.recordThresholdReached(eventName: "work_15m", at: now.addingTimeInterval(60), in: tempDir)
+        ScreenTimeMonitorBridge.recordThresholdReached(eventName: "work_60m", at: now.addingTimeInterval(120), in: tempDir)
+        ScreenTimeMonitorBridge.recordThresholdReached(eventName: "work_60m", at: now.addingTimeInterval(150), in: tempDir)
+        let log = ScreenTimeMonitorBridge.recordThresholdReached(eventName: "relax_30m", at: now.addingTimeInterval(180), in: tempDir)
+
+        XCTAssertEqual(log?.highestWorkMinutes, 60)
+        XCTAssertEqual(log?.highestRelaxMinutes, 30)
+        XCTAssertEqual(log?.events.count, 3)
+
+        let store = AppDataStore(inMemoryOnly: true)
+        store.preferences.activeDataSource = .liveScreenTime
+
+        let loadedLog = try XCTUnwrap(ScreenTimeMonitorBridge.loadLog(from: tempDir))
+        let inserted = store.ingestMonitorLog(loadedLog, now: now.addingTimeInterval(180))
+        XCTAssertEqual(inserted, 3)
+        // Re-ingesting must be idempotent
+        XCTAssertEqual(store.ingestMonitorLog(loadedLog, now: now.addingTimeInterval(200)), 0)
+
+        let report = store.todayReport(now: now.addingTimeInterval(200))
+        XCTAssertEqual(report.totalWorkMinutes, 60)
+        XCTAssertEqual(report.totalRelaxMinutes, 30)
+        XCTAssertEqual(report.ratioDisplay, "2.0 : 1")
+    }
+
+    @MainActor
+    func testMonitorIngestionRetainsConfiguredSystemTokenCategories() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BalanceRetentionTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let now = Date()
+        let store = AppDataStore(inMemoryOnly: true)
+        store.preferences.activeDataSource = .liveScreenTime
+
+        store.replaceSystemTokenClassifications(
+            with: [
+                AppClassification(
+                    stableTokenID: "token.fc.app.xcode",
+                    classification: .work,
+                    editedAt: now,
+                    displayName: "Work App 1",
+                    categoryName: "Screen Time App",
+                    symbolName: "briefcase.fill",
+                    isSystemToken: true
+                ),
+                AppClassification(
+                    stableTokenID: "token.fc.cat.social",
+                    classification: .relax,
+                    editedAt: now,
+                    displayName: "Relax Category 1",
+                    categoryName: "Screen Time Category",
+                    symbolName: "square.grid.2x2.fill",
+                    isSystemToken: true
+                )
+            ],
+            clearSamplePlaceholders: true,
+            now: now
+        )
+
+        ScreenTimeMonitorBridge.recordThresholdReached(eventName: "relax_15m", at: now, in: tempDir)
+        let log = try XCTUnwrap(ScreenTimeMonitorBridge.loadLog(from: tempDir))
+        store.ingestMonitorLog(log, now: now)
+
+        let report = store.todayReport(now: now)
+        XCTAssertTrue(report.appSummaries.contains(where: { $0.stableTokenID == "token.monitor.relax" && $0.durationMinutes == 15 }))
+        XCTAssertTrue(report.appSummaries.contains(where: { $0.stableTokenID == "token.fc.app.xcode" }))
+        XCTAssertTrue(report.appSummaries.contains(where: { $0.stableTokenID == "token.fc.cat.social" }))
+    }
+
+    @MainActor
+    func testMultiDeviceSnapshotSupersedesPhoneOnlyMonitorAndPopulatesHourlyRhythm() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BalanceMultiDeviceTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let now = Date()
+        let store = AppDataStore(inMemoryOnly: true, initialNow: now)
+        store.preferences.activeDataSource = .liveScreenTime
+
+        // First simulate phone-only monitor events (20m work, 90m relax -> 0.2 : 1)
+        ScreenTimeMonitorBridge.recordThresholdReached(eventName: "work_20m", at: now, in: tempDir)
+        ScreenTimeMonitorBridge.recordThresholdReached(eventName: "relax_90m", at: now, in: tempDir)
+        let phoneLog = try XCTUnwrap(ScreenTimeMonitorBridge.loadLog(from: tempDir))
+        store.ingestMonitorLog(phoneLog, now: now)
+
+        let phoneOnlyReport = store.todayReport(now: now)
+        XCTAssertEqual(phoneOnlyReport.totalWorkMinutes, 20)
+        XCTAssertEqual(phoneOnlyReport.totalRelaxMinutes, 90)
+
+        // Now ingest multi-device snapshot combining MacBook Air + iPhone (240m work, 120m relax -> 2.0 : 1)
+        let dayKey = ScreenTimeMonitorBridge.dayKey(for: now, calendar: store.activeCalendar)
+        var hourlyWork = Array(repeating: 0, count: 24)
+        var hourlyRelax = Array(repeating: 0, count: 24)
+        hourlyWork[9] = 50 * 60
+        hourlyWork[10] = 55 * 60
+        hourlyWork[11] = 45 * 60
+        hourlyWork[14] = 50 * 60
+        hourlyWork[15] = 40 * 60
+        hourlyRelax[12] = 45 * 60
+        hourlyRelax[19] = 40 * 60
+        hourlyRelax[20] = 35 * 60
+
+        let snapshot = MultiDeviceDailyReportSnapshot(
+            dayKey: dayKey,
+            updatedAt: now.addingTimeInterval(60),
+            totalWorkSeconds: 240 * 60,
+            totalRelaxSeconds: 120 * 60,
+            totalOtherSeconds: 25 * 60,
+            hourlyWorkSeconds: hourlyWork,
+            hourlyRelaxSeconds: hourlyRelax,
+            deviceNames: ["iPhone", "MacBook Air"],
+            topItems: [
+                SyncedReportAppItem(id: "token.ext.app.xcode", displayName: "Xcode", deviceLabel: "MacBook Air", roleRawValue: "Work", durationSeconds: 180 * 60),
+                SyncedReportAppItem(id: "token.fc.app.ig", displayName: "Instagram", deviceLabel: "iPhone", roleRawValue: "Relax", durationSeconds: 90 * 60)
+            ]
+        )
+        MultiDeviceReportBridge.saveSnapshot(snapshot, in: tempDir)
+
+        let loadedSnapshots = MultiDeviceReportBridge.loadAllSnapshots(from: tempDir)
+        let updatedDays = store.ingestMultiDeviceSnapshots(loadedSnapshots, now: now.addingTimeInterval(60))
+        XCTAssertEqual(updatedDays, 1)
+
+        let multiReport = store.todayReport(now: now.addingTimeInterval(60))
+        XCTAssertEqual(multiReport.totalWorkMinutes, 240)
+        XCTAssertEqual(multiReport.totalRelaxMinutes, 120)
+        XCTAssertEqual(multiReport.ratioDisplay, "2.0 : 1")
+        XCTAssertEqual(multiReport.seriesPoints.count, 24)
+        XCTAssertEqual(multiReport.seriesPoints[9].workMinutes, 50)
+        XCTAssertEqual(multiReport.seriesPoints[12].relaxMinutes, 45)
+    }
+
+    func testOtherLabelReplacesUntaggedAndUnclassified() {
+        XCTAssertEqual(AppCategoryClass.unclassified.displayName, "Other")
+        XCTAssertEqual(AppCategoryClass.unclassified.badgeShapeLabel, "OTHER")
+    }
+
+    // MARK: - 6. Hour Buckets
+
+    func testHourSegmentsLandInTheirOwnHourBuckets() {
+        let calendar = Calendar(identifier: .gregorian)
+        func date(_ hour: Int, _ minute: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: hour, minute: minute))!
+        }
+
+        XCTAssertEqual(ScreenTimeMonitorBridge.hourIndex(for: date(8, 15), calendar: calendar), 8)
+        XCTAssertEqual(ScreenTimeMonitorBridge.hourIndex(for: date(13, 40), calendar: calendar), 13)
+        XCTAssertEqual(ScreenTimeMonitorBridge.hourIndex(for: date(22, 5), calendar: calendar), 22)
+        XCTAssertEqual(ScreenTimeMonitorBridge.hourIndex(for: date(0, 30), calendar: calendar), 0)
+        XCTAssertEqual(ScreenTimeMonitorBridge.hourIndex(for: date(23, 59), calendar: calendar), 23)
+    }
+
+    @MainActor
+    func testHourlySnapshotKeepsAnHourLongerThanFiftyNineMinutes() throws {
+        let now = Date()
+        let store = AppDataStore(inMemoryOnly: true, initialNow: now)
+        store.preferences.activeDataSource = .liveScreenTime
+
+        var hourlyWork = Array(repeating: 0, count: 24)
+        var hourlyRelax = Array(repeating: 0, count: 24)
+        // Two devices active in the same 9 a.m. hour: 5000 s, more than one hour.
+        hourlyWork[9] = 5000
+        hourlyRelax[12] = 1200
+
+        let snapshot = MultiDeviceDailyReportSnapshot(
+            dayKey: ScreenTimeMonitorBridge.dayKey(for: now, calendar: store.activeCalendar),
+            updatedAt: now.addingTimeInterval(60),
+            totalWorkSeconds: 5000,
+            totalRelaxSeconds: 1200,
+            totalOtherSeconds: 0,
+            hourlyWorkSeconds: hourlyWork,
+            hourlyRelaxSeconds: hourlyRelax,
+            deviceNames: ["iPhone", "MacBook Air"],
+            topItems: []
+        )
+
+        XCTAssertEqual(store.ingestMultiDeviceSnapshots([snapshot.dayKey: snapshot], now: now.addingTimeInterval(60)), 1)
+        let report = store.todayReport(now: now.addingTimeInterval(60))
+
+        XCTAssertEqual(report.totalWorkMinutes, 83)   // 5000 s was not capped at 3599 s
+        XCTAssertEqual(report.totalRelaxMinutes, 20)
+        // A clock hour holds at most 60 minutes on the chart, but no seconds are lost.
+        XCTAssertEqual(report.seriesPoints[9].workMinutes, 60)
+        XCTAssertEqual(report.seriesPoints.map(\.workMinutes).reduce(0, +), 83)
+        XCTAssertEqual(report.seriesPoints[12].relaxMinutes, 20)
+    }
+
+    // MARK: - 7. Split Time
+
+    func testWorkSplitMovesWorkAndRelaxMinutesAndRatio() {
+        // 70% of a 10-minute Work app counts as work, the rest as relax.
+        let split = WorkSplitMath.fractions(isWorkRole: true, percent: 70)
+        XCTAssertEqual(split.work, 0.7, accuracy: 0.0001)
+        XCTAssertEqual(split.relax, 0.3, accuracy: 0.0001)
+
+        let workSeconds = Int((600.0 * split.work).rounded())
+        let relaxSeconds = Int((600.0 * split.relax).rounded())
+        XCTAssertEqual(workSeconds, 420)
+        XCTAssertEqual(relaxSeconds, 180)
+        XCTAssertEqual(DurationFormatting.formatRatio(workSeconds: workSeconds, relaxSeconds: relaxSeconds).display, "2.3 : 1")
+
+        // A Relax app uses the same share of its seconds as work.
+        let relaxSplit = WorkSplitMath.fractions(isWorkRole: false, percent: 25)
+        XCTAssertEqual(relaxSplit.work, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(relaxSplit.relax, 0.75, accuracy: 0.0001)
+
+        // No split keeps the app's category.
+        XCTAssertEqual(WorkSplitMath.fractions(isWorkRole: true, percent: nil).work, 1)
+        XCTAssertEqual(WorkSplitMath.fractions(isWorkRole: false, percent: nil).relax, 1)
+
+        // Values outside 0...100 are clamped.
+        XCTAssertEqual(WorkSplitMath.fractions(isWorkRole: true, percent: 140).work, 1)
+        XCTAssertEqual(WorkSplitMath.fractions(isWorkRole: true, percent: -20).work, 0)
+    }
+
+    @MainActor
+    func testSplitRoundTripsThroughSharedConfig() {
+        let key = "test.split.token.\(UUID().uuidString)"
+        defer { SharedHostConfigBridge.setAppWorkSplit(stableKey: key, workPercent: nil) }
+
+        SharedHostConfigBridge.setAppWorkSplit(stableKey: key, workPercent: 65)
+        let written = SharedHostConfigBridge.load()
+        XCTAssertEqual(written.appWorkSplits?[key], 65)
+
+        XCTAssertEqual(SharedHostConfigBridge.load().appWorkSplits?[key], 65)
+
+        SharedHostConfigBridge.setAppWorkSplit(stableKey: key, workPercent: nil)
+        XCTAssertNil(SharedHostConfigBridge.load().appWorkSplits?[key])
+    }
+
+    // MARK: - 8. Split Time at every surface
+
+    func testSplitSurfaceAllocationMatchesWorkSplitMath() {
+        for percent in [0.0, 25.0, 70.0, 100.0] {
+            let fractions = WorkSplitMath.fractions(isWorkRole: true, percent: percent)
+            let allocation = SplitSurfaceMath.allocation(seconds: 600, role: .work, workSplitPercent: percent)
+            XCTAssertEqual(allocation.work, Int((600.0 * fractions.work).rounded()))
+            XCTAssertEqual(allocation.relax, 600 - allocation.work)
+        }
+    }
+
+    /// Surface 1: the Overview dial totals.
+    func testDialTotalsApplySplit() {
+        let plain = SplitSurfaceMath.dialTotals([
+            .init(seconds: 600, role: .work, workSplitPercent: nil)
+        ])
+        XCTAssertEqual(plain.work, 600)
+        XCTAssertEqual(plain.relax, 0)
+
+        let split = SplitSurfaceMath.dialTotals([
+            .init(seconds: 600, role: .work, workSplitPercent: 70)
+        ])
+        XCTAssertEqual(split.work, 420)
+        XCTAssertEqual(split.relax, 180)
+        XCTAssertEqual(
+            DurationFormatting.formatRatio(workSeconds: Int(split.work), relaxSeconds: Int(split.relax)).display,
+            "2.3 : 1"
+        )
+    }
+
+    /// Surface 2: the 24 hour bars.
+    func testHourlyBarsApplySplit() {
+        var hours = Array(repeating: 0, count: 24)
+        hours[9] = 600
+        hours[10] = 300
+
+        let split = SplitSurfaceMath.hourlyBars([
+            .init(seconds: 900, role: .relax, workSplitPercent: 70, hourlySeconds: hours)
+        ])
+        XCTAssertEqual(split.work[9], 420)
+        XCTAssertEqual(split.relax[9], 180)
+        XCTAssertEqual(split.work[10], 210)
+        XCTAssertEqual(split.relax[10], 90)
+        XCTAssertEqual(split.work[9] + split.relax[9], 600)
+
+        let plain = SplitSurfaceMath.hourlyBars([
+            .init(seconds: 900, role: .relax, workSplitPercent: nil, hourlySeconds: hours)
+        ])
+        XCTAssertEqual(plain.work[9], 0)
+        XCTAssertEqual(plain.relax[9], 600)
+    }
+
+    /// Surface 3: the Trends window totals.
+    func testTrendsTotalsApplySplit() {
+        let split = SplitSurfaceMath.trendsTotals(
+            [
+                .init(seconds: 3600, role: .work, workSplitPercent: 50),
+                .init(seconds: 1800, role: .relax, workSplitPercent: 0)
+            ],
+            adjustmentWorkSeconds: 60,
+            adjustmentRelaxSeconds: -30
+        )
+        XCTAssertEqual(split.work, 1860)   // 1800 + 0 + 60
+        XCTAssertEqual(split.relax, 3570)  // 1800 + 1800 − 30
+
+        let plain = SplitSurfaceMath.trendsTotals([
+            .init(seconds: 3600, role: .work, workSplitPercent: nil),
+            .init(seconds: 1800, role: .relax, workSplitPercent: nil)
+        ])
+        XCTAssertEqual(plain.work, 3600)
+        XCTAssertEqual(plain.relax, 1800)
+        XCTAssertNotEqual(
+            DurationFormatting.formatRatio(workSeconds: Int(split.work), relaxSeconds: Int(split.relax)).display,
+            DurationFormatting.formatRatio(workSeconds: Int(plain.work), relaxSeconds: Int(plain.relax)).display
+        )
+    }
+
+    /// Surface 4: the saved day totals built by the app engine.
+    func testSavedDailyTotalsApplySplit() {
+        let plain = UsageAggregationEngine.allocateSeconds(600, classification: .work)
+        XCTAssertEqual(plain.work, 600)
+        XCTAssertEqual(plain.relax, 0)
+
+        let split = UsageAggregationEngine.allocateSeconds(600, classification: .work, workSplitPercent: 70)
+        XCTAssertEqual(split.work, 420)
+        XCTAssertEqual(split.relax, 180)
+        XCTAssertEqual(
+            DurationFormatting.formatRatio(workSeconds: split.work, relaxSeconds: split.relax).display,
+            "2.3 : 1"
+        )
+
+        let relaxSplit = UsageAggregationEngine.allocateSeconds(3600, classification: .relax, workSplitPercent: 25)
+        XCTAssertEqual(relaxSplit.work, 900)
+        XCTAssertEqual(relaxSplit.relax, 2700)
+        XCTAssertEqual(relaxSplit.work + relaxSplit.relax, 3600)
+    }
+
 }

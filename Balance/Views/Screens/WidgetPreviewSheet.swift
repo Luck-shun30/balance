@@ -5,6 +5,8 @@ public struct WidgetPreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var selectedSize: WidgetSize = .small
+    /// Loaded once when the sheet opens, not decoded on every body pass.
+    @State private var snapshot: WidgetSnapshot = .empty
 
     public enum WidgetSize: String, CaseIterable, Identifiable {
         case small = "Small"
@@ -28,10 +30,6 @@ public struct WidgetPreviewSheet: View {
         } else if ProcessInfo.processInfo.arguments.contains("--widget-medium") {
             _selectedSize = State(initialValue: .medium)
         }
-    }
-
-    private var activeSnapshot: WidgetSnapshot {
-        WidgetBridgeStore.loadSnapshot()
     }
 
     public var body: some View {
@@ -58,19 +56,19 @@ public struct WidgetPreviewSheet: View {
                             ZStack {
                                 switch selectedSize {
                                 case .small:
-                                    WorkRelaxSmallWidgetView(snapshot: activeSnapshot)
+                                    WorkRelaxSmallWidgetView(snapshot: snapshot)
                                         .frame(width: 160, height: 160)
                                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                                         .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
                                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                                 case .medium:
-                                    WorkRelaxMediumWidgetView(snapshot: activeSnapshot)
+                                    WorkRelaxMediumWidgetView(snapshot: snapshot)
                                         .frame(width: 320, height: 160)
                                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                                         .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
                                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                                 case .large:
-                                    WorkRelaxLargeWidgetView(snapshot: activeSnapshot)
+                                    WorkRelaxLargeWidgetView(snapshot: snapshot)
                                         .frame(width: 320, height: 320)
                                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                                         .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
@@ -148,6 +146,10 @@ public struct WidgetPreviewSheet: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
+            .task {
+                // Same snapshot the Home Screen widget reads, so both show one ratio.
+                snapshot = WidgetBridgeStore.loadSnapshot()
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {

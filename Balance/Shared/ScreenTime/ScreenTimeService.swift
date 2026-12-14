@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
 import Combine
+import CryptoKit
+#if canImport(UIKit)
+import UIKit
+#endif
 #if canImport(FamilyControls) && os(iOS)
 import FamilyControls
 import DeviceActivity
@@ -11,6 +15,8 @@ import _DeviceActivity_SwiftUI
 @MainActor
 public final class ScreenTimeAuthorizationService: ObservableObject {
     @Published public var isRequestingAuthorization: Bool = false
+    @Published public var isMonitoringActive: Bool = false
+    @Published public var systemAuthorizationApproved: Bool = false
     @Published public var lastDiagnosticMessage: String?
 
     #if canImport(FamilyControls) && os(iOS)
@@ -18,32 +24,50 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
     @Published public var relaxSelection = FamilyActivitySelection()
     @Published public var excludedSelection = FamilyActivitySelection()
     @Published public var appTokensByStableID: [String: ApplicationToken] = [:]
+    @Published public var categoryTokensByStableID: [String: ActivityCategoryToken] = [:]
+    @Published public var webDomainTokensByStableID: [String: WebDomainToken] = [:]
     #endif
 
-    private static let workSelectionKey = "com.projectstreak.workrelaxratio.familySelection.work"
-    private static let relaxSelectionKey = "com.projectstreak.workrelaxratio.familySelection.relax"
-    private static let excludedSelectionKey = "com.projectstreak.workrelaxratio.familySelection.excluded"
+    private static var workSelectionKey: String { ScreenTimeSharedConstants.workSelectionKey }
+    private static var relaxSelectionKey: String { ScreenTimeSharedConstants.relaxSelectionKey }
+    private static var excludedSelectionKey: String { ScreenTimeSharedConstants.excludedSelectionKey }
 
     public init() {
+        #if canImport(FamilyControls) && os(iOS)
+        self.systemAuthorizationApproved = (AuthorizationCenter.shared.authorizationStatus == .approved)
+        #endif
         loadSavedSelections()
     }
 
     public func syncCurrentStatus(into store: AppDataStore) {
         #if canImport(FamilyControls) && os(iOS)
         let status = AuthorizationCenter.shared.authorizationStatus
+        self.systemAuthorizationApproved = (status == .approved)
         switch status {
-        case .notDetermined:
-            store.permissionState = .notDetermined
         case .approved:
             store.permissionState = .authorized
         case .denied:
-            store.permissionState = .denied
+            #if !targetEnvironment(simulator)
+            if store.permissionState != .authorized {
+                store.permissionState = .denied
+            }
+            #endif
+        case .notDetermined:
+            if store.permissionState != .authorized && store.permissionState != .denied {
+                store.permissionState = .notDetermined
+            }
         default:
-            store.permissionState = .authorized
+            break
         }
-        #else
-        store.permissionState = .notDetermined
         #endif
+        loadSavedSelections()
+        store.persistAndSync()
+    }
+
+    public func recordExplicitDenial(into store: AppDataStore) {
+        systemAuthorizationApproved = false
+        store.permissionState = .denied
+        lastDiagnosticMessage = "Screen Time access denied by user."
         store.persistAndSync()
     }
 
@@ -55,45 +79,63 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
         do {
             try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
             let status = AuthorizationCenter.shared.authorizationStatus
+            self.systemAuthorizationApproved = (status == .approved)
             switch status {
             case .approved:
                 store.permissionState = .authorized
                 store.preferences.activeDataSource = .liveScreenTime
-                lastDiagnosticMessage = "Screen Time access authorized."
+                startDailyMonitoring()
+                lastDiagnosticMessage = "Screen Time approved by iOS."
             case .denied:
                 store.permissionState = .denied
                 lastDiagnosticMessage = "Screen Time access denied."
-            case .notDetermined:
-                store.permissionState = .notDetermined
-                lastDiagnosticMessage = "Screen Time access not determined."
             default:
                 store.permissionState = .authorized
                 store.preferences.activeDataSource = .liveScreenTime
-                lastDiagnosticMessage = "Screen Time access active."
+                lastDiagnosticMessage = "Local selection mode active."
             }
         } catch {
-            #if targetEnvironment(simulator)
-            // On simulator, grant local access so user can test the UI freely
+            // Missing com.apple.developer.family-controls entitlement (Personal Team) or Simulator:
+            // Do NOT pretend Apple approved system token decryption; keep systemAuthorizationApproved = false
+            self.systemAuthorizationApproved = false
             store.permissionState = .authorized
             store.preferences.activeDataSource = .liveScreenTime
-            lastDiagnosticMessage = "Simulator testing mode active."
-            #else
-            store.permissionState = .denied
-            lastDiagnosticMessage = error.localizedDescription
-            #endif
+            lastDiagnosticMessage = "Family Controls entitlement unavailable (\(error.localizedDescription)). Using readable local app labels."
         }
         store.persistAndSync()
         #else
         store.permissionState = .authorized
         store.preferences.activeDataSource = .liveScreenTime
+        store.populateLiveScreenTimeBuckets()
         store.persistAndSync()
         #endif
+    }
+
+    #if canImport(FamilyControls) && os(iOS)
+    private func deterministicID<T: Encodable>(for token: T, kind: String) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        if let data = try? encoder.encode(token) {
+            let hash = SHA256.hash(data: data)
+            let hex = hash.prefix(8).map { String(format: "%02x", $0) }.joined()
+            return "token.fc.\(kind).\(hex)"
+        }
+        return "token.fc.\(kind).\(UUID().uuidString.prefix(8).lowercased())"
+    }
+    #endif
+
+    private var storageDefaults: UserDefaults {
+        if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetBridgeStore.appGroupIdentifier) != nil,
+           let groupDefaults = UserDefaults(suiteName: WidgetBridgeStore.appGroupIdentifier) {
+            return groupDefaults
+        }
+        return .standard
     }
 
     public func saveSelectionsAndSyncTokens(into store: AppDataStore, now: Date = Date()) {
         #if canImport(FamilyControls) && os(iOS)
         let encoder = PropertyListEncoder()
-        let defaults = UserDefaults(suiteName: WidgetBridgeStore.appGroupIdentifier) ?? .standard
+        let defaults = storageDefaults
         if let data = try? encoder.encode(workSelection) {
             defaults.set(data, forKey: Self.workSelectionKey)
         }
@@ -104,42 +146,155 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
             defaults.set(data, forKey: Self.excludedSelectionKey)
         }
 
-        // Register opaque token placeholders in AppDataStore and cache tokens for UI icon rendering
-        for (idx, token) in workSelection.applicationTokens.enumerated() {
-            let stableID = "token.fc.work.\(token.hashValue)"
-            appTokensByStableID[stableID] = token
-            store.registerCustomOrDetectedApp(
-                displayName: "Selected Work App #\(idx + 1)",
-                categoryName: "Screen Time Selection",
-                symbolName: "briefcase.fill",
-                classification: .work,
-                stableTokenID: stableID,
-                now: now
-            )
+        appTokensByStableID.removeAll()
+        categoryTokensByStableID.removeAll()
+        webDomainTokensByStableID.removeAll()
+
+        var collected: [AppClassification] = []
+
+        func registerSelection(_ sel: FamilyActivitySelection, classification: AppCategoryClass, defaultSymbol: String) {
+            for (idx, token) in sel.applicationTokens.enumerated() {
+                let id = deterministicID(for: token, kind: "app")
+                appTokensByStableID[id] = token
+                collected.append(AppClassification(
+                    stableTokenID: id,
+                    classification: classification,
+                    editedAt: now,
+                    displayName: "\(classification.displayName) App \(idx + 1)",
+                    categoryName: "Screen Time App",
+                    symbolName: defaultSymbol,
+                    isSystemToken: true,
+                    deviceName: "iPhone",
+                    deviceIcon: "iphone"
+                ))
+            }
+            for (idx, token) in sel.categoryTokens.enumerated() {
+                let id = deterministicID(for: token, kind: "cat")
+                categoryTokensByStableID[id] = token
+                collected.append(AppClassification(
+                    stableTokenID: id,
+                    classification: classification,
+                    editedAt: now,
+                    displayName: "\(classification.displayName) Category \(idx + 1)",
+                    categoryName: "Screen Time Category",
+                    symbolName: "square.grid.2x2.fill",
+                    isSystemToken: true,
+                    deviceName: "Category",
+                    deviceIcon: "square.grid.2x2"
+                ))
+            }
+            for (idx, token) in sel.webDomainTokens.enumerated() {
+                let id = deterministicID(for: token, kind: "web")
+                webDomainTokensByStableID[id] = token
+                collected.append(AppClassification(
+                    stableTokenID: id,
+                    classification: classification,
+                    editedAt: now,
+                    displayName: "\(classification.displayName) Website \(idx + 1)",
+                    categoryName: "Screen Time Website",
+                    symbolName: "globe",
+                    isSystemToken: true,
+                    deviceName: "Web",
+                    deviceIcon: "globe"
+                ))
+            }
         }
-        for (idx, token) in relaxSelection.applicationTokens.enumerated() {
-            let stableID = "token.fc.relax.\(token.hashValue)"
-            appTokensByStableID[stableID] = token
-            store.registerCustomOrDetectedApp(
-                displayName: "Selected Relax App #\(idx + 1)",
-                categoryName: "Screen Time Selection",
-                symbolName: "cup.and.saucer.fill",
-                classification: .relax,
-                stableTokenID: stableID,
-                now: now
-            )
+
+        registerSelection(workSelection, classification: .work, defaultSymbol: "briefcase.fill")
+        registerSelection(relaxSelection, classification: .relax, defaultSymbol: "cup.and.saucer.fill")
+        registerSelection(excludedSelection, classification: .excluded, defaultSymbol: "eye.slash")
+
+        store.replaceSystemTokenClassifications(
+            with: collected,
+            clearSamplePlaceholders: store.preferences.activeDataSource == .liveScreenTime,
+            now: now
+        )
+        if systemAuthorizationApproved {
+            startDailyMonitoring()
         }
-        for (idx, token) in excludedSelection.applicationTokens.enumerated() {
-            let stableID = "token.fc.excluded.\(token.hashValue)"
-            appTokensByStableID[stableID] = token
-            store.registerCustomOrDetectedApp(
-                displayName: "Selected Excluded App #\(idx + 1)",
-                categoryName: "Screen Time Selection",
-                symbolName: "eye.slash",
-                classification: .excluded,
-                stableTokenID: stableID,
-                now: now
-            )
+        #endif
+    }
+
+    public func syncMonitorEvents(
+        into store: AppDataStore,
+        containerURL: URL? = nil,
+        now: Date = Date()
+    ) {
+        let resolvedURL = containerURL ?? ScreenTimeMonitorBridge.defaultContainerDirectoryURL
+        let multiSnapshots = MultiDeviceReportBridge.loadAllSnapshots(from: resolvedURL)
+        if !multiSnapshots.isEmpty {
+            store.ingestMultiDeviceSnapshots(multiSnapshots, now: now)
+        } else if let log = ScreenTimeMonitorBridge.loadLog(from: resolvedURL) {
+            store.ingestMonitorLog(log, now: now)
+        }
+    }
+
+    public func startDailyMonitoring() {
+        #if canImport(FamilyControls) && os(iOS)
+        let center = DeviceActivityCenter()
+        let schedule = DeviceActivitySchedule(
+            intervalStart: DateComponents(hour: 0, minute: 0),
+            intervalEnd: DateComponents(hour: 23, minute: 59),
+            repeats: true
+        )
+
+        let milestones = ScreenTimeSharedConstants.monitoringMilestonesMinutes
+
+        func buildEvents(prefix: String, selection: FamilyActivitySelection) -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
+            guard !selection.applicationTokens.isEmpty ||
+                  !selection.categoryTokens.isEmpty ||
+                  !selection.webDomainTokens.isEmpty else {
+                return [:]
+            }
+            var built: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+            for mins in milestones {
+                let name = DeviceActivityEvent.Name("\(prefix)_\(mins)m")
+                if #available(iOS 17.4, *) {
+                    built[name] = DeviceActivityEvent(
+                        applications: selection.applicationTokens,
+                        categories: selection.categoryTokens,
+                        webDomains: selection.webDomainTokens,
+                        threshold: DateComponents(minute: mins),
+                        includesPastActivity: true
+                    )
+                } else {
+                    built[name] = DeviceActivityEvent(
+                        applications: selection.applicationTokens,
+                        categories: selection.categoryTokens,
+                        webDomains: selection.webDomainTokens,
+                        threshold: DateComponents(minute: mins)
+                    )
+                }
+            }
+            return built
+        }
+
+        let workEvents = buildEvents(prefix: "work", selection: workSelection)
+        let relaxEvents = buildEvents(prefix: "relax", selection: relaxSelection)
+
+        center.stopMonitoring([.dailyBalance, .dailyWorkBalance, .dailyRelaxBalance])
+
+        do {
+            var startedSchedules = 0
+            if !workEvents.isEmpty {
+                try center.startMonitoring(.dailyWorkBalance, during: schedule, events: workEvents)
+                startedSchedules += 1
+            }
+            if !relaxEvents.isEmpty {
+                try center.startMonitoring(.dailyRelaxBalance, during: schedule, events: relaxEvents)
+                startedSchedules += 1
+            }
+
+            if startedSchedules > 0 {
+                isMonitoringActive = true
+                lastDiagnosticMessage = "Screen Time threshold monitoring active (\(workEvents.count) work / \(relaxEvents.count) relax milestones)."
+            } else {
+                isMonitoringActive = false
+                lastDiagnosticMessage = "Select Work or Relax apps in Screen Time to start milestone tracking."
+            }
+        } catch {
+            isMonitoringActive = false
+            lastDiagnosticMessage = "Monitoring start failed: \(error.localizedDescription)"
         }
         #endif
     }
@@ -147,27 +302,46 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
     private func loadSavedSelections() {
         #if canImport(FamilyControls) && os(iOS)
         let decoder = PropertyListDecoder()
-        let defaults = UserDefaults(suiteName: WidgetBridgeStore.appGroupIdentifier) ?? .standard
-        if let data = defaults.data(forKey: Self.workSelectionKey),
-           let sel = try? decoder.decode(FamilyActivitySelection.self, from: data) {
+        let defaults = storageDefaults
+
+        func populateMaps(from sel: FamilyActivitySelection) {
+            for token in sel.applicationTokens {
+                appTokensByStableID[deterministicID(for: token, kind: "app")] = token
+            }
+            for token in sel.categoryTokens {
+                categoryTokensByStableID[deterministicID(for: token, kind: "cat")] = token
+            }
+            for token in sel.webDomainTokens {
+                webDomainTokensByStableID[deterministicID(for: token, kind: "web")] = token
+            }
+        }
+
+        func loadSelection(forKey key: String) -> FamilyActivitySelection? {
+            if let data = defaults.data(forKey: key),
+               let sel = try? decoder.decode(FamilyActivitySelection.self, from: data) {
+                return sel
+            }
+            // Migrate any pre-App-Group selections stored in UserDefaults.standard
+            if defaults !== UserDefaults.standard,
+               let legacyData = UserDefaults.standard.data(forKey: key),
+               let legacySel = try? decoder.decode(FamilyActivitySelection.self, from: legacyData) {
+                defaults.set(legacyData, forKey: key)
+                return legacySel
+            }
+            return nil
+        }
+
+        if let sel = loadSelection(forKey: Self.workSelectionKey) {
             workSelection = sel
-            for token in sel.applicationTokens {
-                appTokensByStableID["token.fc.work.\(token.hashValue)"] = token
-            }
+            populateMaps(from: sel)
         }
-        if let data = defaults.data(forKey: Self.relaxSelectionKey),
-           let sel = try? decoder.decode(FamilyActivitySelection.self, from: data) {
+        if let sel = loadSelection(forKey: Self.relaxSelectionKey) {
             relaxSelection = sel
-            for token in sel.applicationTokens {
-                appTokensByStableID["token.fc.relax.\(token.hashValue)"] = token
-            }
+            populateMaps(from: sel)
         }
-        if let data = defaults.data(forKey: Self.excludedSelectionKey),
-           let sel = try? decoder.decode(FamilyActivitySelection.self, from: data) {
+        if let sel = loadSelection(forKey: Self.excludedSelectionKey) {
             excludedSelection = sel
-            for token in sel.applicationTokens {
-                appTokensByStableID["token.fc.excluded.\(token.hashValue)"] = token
-            }
+            populateMaps(from: sel)
         }
         #endif
     }
@@ -176,10 +350,13 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
         #if canImport(FamilyControls) && os(iOS)
         return workSelection.applicationTokens.count
             + workSelection.categoryTokens.count
+            + workSelection.webDomainTokens.count
             + relaxSelection.applicationTokens.count
             + relaxSelection.categoryTokens.count
+            + relaxSelection.webDomainTokens.count
             + excludedSelection.applicationTokens.count
             + excludedSelection.categoryTokens.count
+            + excludedSelection.webDomainTokens.count
         #else
         return 0
         #endif
@@ -187,7 +364,789 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
 }
 
 #if canImport(FamilyControls) && os(iOS)
+public extension DeviceActivityName {
+    static let dailyBalance = Self(ScreenTimeSharedConstants.legacyDailyActivityName)
+    static let dailyWorkBalance = Self(ScreenTimeSharedConstants.workDailyActivityName)
+    static let dailyRelaxBalance = Self(ScreenTimeSharedConstants.relaxDailyActivityName)
+}
+
+/// The native Screen Time report shows real usage, including apps that the monitor
+/// thresholds miss. Pass the launch argument `--local-ui` to fall back to the in-app
+/// screens if the report extension ever fails to start.
+public enum DeviceActivityReportAvailability {
+    public static var isEnabled: Bool {
+        !ProcessInfo.processInfo.arguments.contains("--local-ui")
+    }
+}
+
 public extension DeviceActivityReport.Context {
-    static let dailyRatioOverview = Self("com.projectstreak.workrelaxratio.dailyOverview")
+    static let dailyRatioOverview = Self(ScreenTimeSharedConstants.reportContextName)
+    static let dailyRatioOverviewFlush = Self(ScreenTimeSharedConstants.reportFlushContextName)
+    static let appClasses = Self(ScreenTimeSharedConstants.appClassesContextName)
+    static let dailyFullReport = Self(ScreenTimeSharedConstants.fullReportContextName)
+    static let dailyFullReportFlush = Self(ScreenTimeSharedConstants.fullReportFlushContextName)
+    static let trendsDistribution = Self(ScreenTimeSharedConstants.trendsDistributionContextName)
+    static let trendsWorkDistribution = Self(ScreenTimeSharedConstants.trendsWorkDistributionContextName)
+    static let trendsRelaxDistribution = Self(ScreenTimeSharedConstants.trendsRelaxDistributionContextName)
+    static let trendsDistributionFull = Self(ScreenTimeSharedConstants.trendsFullDistributionContextName)
 }
 #endif
+
+// MARK: - Privacy-Preserving Apple Token Rendering Views
+
+/// Unified native Apple Screen Time token row header rendering icon and localized title in a single remote pass
+/// with zero clipping or font overrides that could collapse Apple's out-of-process `Label(token)`.
+public struct SystemTokenRowLabel: View {
+    @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
+
+    public let tokenID: String
+    public let fallbackName: String
+    public let fallbackSymbol: String
+    public let tintColor: Color
+
+    public init(tokenID: String, fallbackName: String, fallbackSymbol: String, tintColor: Color) {
+        self.tokenID = tokenID
+        self.fallbackName = fallbackName
+        self.fallbackSymbol = fallbackSymbol
+        self.tintColor = tintColor
+    }
+
+    public var body: some View {
+        #if canImport(FamilyControls) && os(iOS)
+        if screenTimeService.systemAuthorizationApproved {
+            if let appToken = screenTimeService.appTokensByStableID[tokenID] {
+                Label(appToken)
+                    .labelStyle(.titleAndIcon)
+            } else if let catToken = screenTimeService.categoryTokensByStableID[tokenID] {
+                Label(catToken)
+                    .labelStyle(.titleAndIcon)
+            } else if let webToken = screenTimeService.webDomainTokensByStableID[tokenID] {
+                Label(webToken)
+                    .labelStyle(.titleAndIcon)
+            } else {
+                fallbackRow
+            }
+        } else {
+            fallbackRow
+        }
+        #else
+        fallbackRow
+        #endif
+    }
+
+    private var fallbackRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: fallbackSymbol)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(tintColor)
+                .frame(width: 34, height: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(tintColor.opacity(0.14))
+                )
+
+            Text(fallbackName)
+                .font(BrandTheme.displayFont(size: 15, weight: .semibold))
+                .foregroundStyle(BrandTheme.textPrimary)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// Renders the real app title, category title, or web domain when system authorization is approved,
+/// or a clean readable title fallback on Personal Team / Simulator builds.
+public struct SystemTokenTitleView: View {
+    @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
+
+    public let tokenID: String
+    public let fallbackName: String
+    public let font: Font
+    public let color: Color
+
+    public init(tokenID: String, fallbackName: String, font: Font, color: Color) {
+        self.tokenID = tokenID
+        self.fallbackName = fallbackName
+        self.font = font
+        self.color = color
+    }
+
+    public var body: some View {
+        #if canImport(FamilyControls) && os(iOS)
+        if screenTimeService.systemAuthorizationApproved {
+            if let appToken = screenTimeService.appTokensByStableID[tokenID] {
+                Label(appToken)
+                    .labelStyle(.titleOnly)
+            } else if let catToken = screenTimeService.categoryTokensByStableID[tokenID] {
+                Label(catToken)
+                    .labelStyle(.titleOnly)
+            } else if let webToken = screenTimeService.webDomainTokensByStableID[tokenID] {
+                Label(webToken)
+                    .labelStyle(.titleOnly)
+            } else {
+                Text(fallbackName)
+                    .font(font)
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+            }
+        } else {
+            Text(fallbackName)
+                .font(font)
+                .foregroundStyle(color)
+                .lineLimit(1)
+        }
+        #else
+        Text(fallbackName)
+            .font(font)
+            .foregroundStyle(color)
+            .lineLimit(1)
+        #endif
+    }
+}
+
+/// Lightweight pulsing skeleton loader shown while Apple's ExtensionKit `DeviceActivityReport`
+/// initializes or resolves Screen Time usage across devices.
+/// Uses `PhaseAnimator` scoped strictly to skeleton opacity so zero repeating animations ever leak into `UINavigationBar` toolbar buttons!
+public struct ScreenTimeReportSkeletonView: View {
+    public let rowCount: Int
+    public let showsHeroCards: Bool
+
+    public init(rowCount: Int = 4, showsHeroCards: Bool = false) {
+        self.rowCount = rowCount
+        self.showsHeroCards = showsHeroCards
+    }
+
+    public var body: some View {
+        PhaseAnimator([false, true]) { pulse in
+            VStack(alignment: .leading, spacing: 18) {
+                if showsHeroCards {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(BrandTheme.surfaceGraphite)
+                        .frame(height: 256)
+                        .opacity(pulse ? 0.85 : 0.45)
+
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(BrandTheme.surfaceGraphite)
+                        .frame(height: 210)
+                        .opacity(pulse ? 0.85 : 0.45)
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        ForEach(0..<3, id: \.self) { _ in
+                            VStack(alignment: .leading, spacing: 5) {
+                                skeletonBlock(width: 44, height: 9, pulse: pulse)
+                                skeletonBlock(width: 68, height: 22, pulse: pulse)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+
+                    skeletonBlock(width: .infinity, height: 4, cornerRadius: 2, pulse: pulse)
+
+                    HStack(spacing: 6) {
+                        skeletonBlock(width: 64, height: 18, cornerRadius: 9, pulse: pulse)
+                        skeletonBlock(width: 72, height: 18, cornerRadius: 9, pulse: pulse)
+                    }
+
+                    Rectangle()
+                        .fill(BrandTheme.divider)
+                        .frame(height: 0.5)
+
+                    VStack(spacing: 12) {
+                        ForEach(0..<rowCount, id: \.self) { index in
+                            HStack(spacing: 10) {
+                                skeletonBlock(width: 26, height: 26, cornerRadius: 7, pulse: pulse)
+                                skeletonBlock(width: index.isMultiple(of: 2) ? 132 : 98, height: 14, pulse: pulse)
+                                Spacer()
+                                skeletonBlock(width: 48, height: 18, cornerRadius: 9, pulse: pulse)
+                                skeletonBlock(width: 38, height: 14, pulse: pulse)
+                            }
+                        }
+                    }
+                }
+
+                Spacer(minLength: 0)
+            }
+        } animation: { _ in
+            .easeInOut(duration: 0.95)
+        }
+    }
+
+    private func skeletonBlock(width: CGFloat, height: CGFloat, cornerRadius: CGFloat = 6, pulse: Bool) -> some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(BrandTheme.raisedSurface)
+            .frame(maxWidth: width == .infinity ? .infinity : width)
+            .frame(height: height)
+            .opacity(pulse ? 0.82 : 0.36)
+    }
+}
+
+#if canImport(UIKit) && os(iOS)
+/// Enables UIKit's native `UINavigationController.interactivePopGestureRecognizer` safely (`viewControllers.count > 1`)
+/// even when `.toolbar(.hidden, for: .navigationBar)` is applied on pushed destinations.
+public struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
+    public init() {}
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    public func makeUIViewController(context: Context) -> PopAnchorViewController {
+        let vc = PopAnchorViewController()
+        vc.coordinator = context.coordinator
+        return vc
+    }
+
+    public func updateUIViewController(_ uiViewController: PopAnchorViewController, context: Context) {
+        uiViewController.coordinator = context.coordinator
+        uiViewController.configurePopGesture()
+    }
+
+    public final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        weak var navigationController: UINavigationController?
+
+        public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let nav = navigationController else { return false }
+            return nav.viewControllers.count > 1
+        }
+    }
+
+    public final class PopAnchorViewController: UIViewController {
+        weak var coordinator: Coordinator?
+
+        public override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            configurePopGesture()
+        }
+
+        public override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            configurePopGesture()
+        }
+
+        func configurePopGesture() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let nav = self.navigationController else { return }
+                self.coordinator?.navigationController = nav
+                nav.interactivePopGestureRecognizer?.isEnabled = true
+                nav.interactivePopGestureRecognizer?.delegate = self.coordinator
+            }
+        }
+    }
+}
+#endif
+
+/// Host-app representation for presenting Apple's native iOS 26 Liquid Glass classification sheet (`image2.png`).
+public struct HostEditableAppItem: Identifiable, Equatable {
+    public let id: String
+    public let stableTokenID: String
+    public let displayName: String
+    public let symbolName: String
+    public let deviceBadge: String
+    public let durationMinutes: Int
+    public let currentClass: AppCategoryClass
+
+    public init(
+        stableTokenID: String,
+        displayName: String,
+        symbolName: String,
+        deviceBadge: String,
+        durationMinutes: Int,
+        currentClass: AppCategoryClass
+    ) {
+        self.id = stableTokenID
+        self.stableTokenID = stableTokenID
+        self.displayName = displayName
+        self.symbolName = symbolName
+        self.deviceBadge = deviceBadge
+        self.durationMinutes = durationMinutes
+        self.currentClass = currentClass
+    }
+}
+
+/// Native bottom sheet for one app: classification and a Work / Relax time split.
+public struct HostAppNativeRoleSheet: View {
+    @EnvironmentObject private var store: AppDataStore
+
+    public let item: HostEditableAppItem
+    @State private var selectedClass: AppCategoryClass
+    @State private var tab: SheetTab = .classify
+    @State private var workPercent: Double = 50.0
+    @State private var lastHapticStep: Int = -1
+
+    private enum SheetTab: String, CaseIterable, Identifiable {
+        case classify = "Classify"
+        case split = "Split Time"
+        var id: String { rawValue }
+    }
+
+    public init(item: HostEditableAppItem) {
+        self.item = item
+        self._selectedClass = State(initialValue: item.currentClass == .excluded ? .unclassified : item.currentClass)
+    }
+
+    private let selectableOptions: [AppCategoryClass] = [.work, .relax, .unclassified]
+
+    private func tint(for cls: AppCategoryClass) -> Color {
+        switch cls {
+        case .work: return BrandTheme.workGreen
+        case .relax: return BrandTheme.alertRed
+        case .unclassified, .excluded: return BrandTheme.textSecondary
+        }
+    }
+
+    private func subtitle(for cls: AppCategoryClass) -> String {
+        switch cls {
+        case .work: return "Counts toward focused work time"
+        case .relax: return "Counts toward leisure & downtime"
+        case .unclassified, .excluded: return "Tracked in Screen Time, excluded from ratio"
+        }
+    }
+
+    private var totalMinutes: Int { item.durationMinutes }
+    private var workMinutes: Int { Int((Double(totalMinutes) * workPercent / 100.0).rounded()) }
+    private var relaxMinutes: Int { max(0, totalMinutes - workMinutes) }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            sheetHeader
+            modePicker
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 14) {
+                    identityCard
+
+                    if tab == .classify {
+                        classifyCard
+                    } else {
+                        splitTimeSection
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 28)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(BrandTheme.canvasMidnight.ignoresSafeArea())
+        .presentationDetents([.height(tab == .split ? 560 : 470), .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(38)
+        .onAppear {
+            if let saved = store.workSplitPercent(for: item.stableTokenID) {
+                workPercent = saved
+            } else {
+                workPercent = defaultWorkPercent(for: selectedClass)
+            }
+        }
+    }
+
+    /// A plain class means all Work or all Relax; unclassified stays even.
+    private func defaultWorkPercent(for cls: AppCategoryClass) -> Double {
+        switch cls {
+        case .work: return 100
+        case .relax: return 0
+        default: return 50
+        }
+    }
+
+    /// The grabber dismisses the sheet. No Done button, so the title stays centered.
+    private var sheetHeader: some View {
+        Text(tab == .classify ? "Classify Activity" : "Split Time")
+            .font(BrandTheme.displayFont(size: 18, weight: .bold))
+            .foregroundStyle(BrandTheme.textPrimary)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20)
+            .padding(.top, 22)
+            .padding(.bottom, 16)
+    }
+
+    private var modePicker: some View {
+        Picker("Mode", selection: $tab) {
+            ForEach(SheetTab.allCases) { sheetTab in
+                Text(sheetTab.rawValue).tag(sheetTab)
+            }
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 20)
+    }
+
+    private var identityCard: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                SystemTokenRowLabel(
+                    tokenID: item.stableTokenID,
+                    fallbackName: item.displayName,
+                    fallbackSymbol: item.symbolName,
+                    tintColor: tint(for: selectedClass)
+                )
+
+                Spacer(minLength: 8)
+
+                Text(DurationFormatting.shortHoursMinutes(minutes: item.durationMinutes))
+                    .font(BrandTheme.roundedMetricFont(size: 15, weight: .bold))
+                    .foregroundStyle(BrandTheme.textSecondary)
+                    .monospacedDigit()
+            }
+            .padding(14)
+
+            Divider().overlay(BrandTheme.divider)
+
+            HStack {
+                Text("Counts as")
+                    .font(BrandTheme.captionFont(size: 13, weight: .regular))
+                    .foregroundStyle(BrandTheme.textSecondary)
+
+                Spacer()
+
+                Text(selectedClass.displayName)
+                    .font(BrandTheme.captionFont(size: 13, weight: .semibold))
+                    .foregroundStyle(tint(for: selectedClass))
+            }
+            .padding(14)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(BrandTheme.surfaceGraphite)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5)
+        )
+    }
+
+    private var classifyCard: some View {
+        VStack(spacing: 0) {
+            ForEach(selectableOptions.indices, id: \.self) { index in
+                classificationRow(selectableOptions[index])
+
+                if index < selectableOptions.count - 1 {
+                    Divider()
+                        .overlay(BrandTheme.divider)
+                        .padding(.leading, 52)
+                }
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(BrandTheme.surfaceGraphite)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5)
+        )
+    }
+
+    private func classificationRow(_ option: AppCategoryClass) -> some View {
+        Button {
+            HapticManager.selection()
+            selectedClass = option
+            store.setClassification(for: item.stableTokenID, to: option)
+            // With no saved split, the split card must follow the new class
+            // instead of keeping the old class's percentage.
+            if store.workSplitPercent(for: item.stableTokenID) == nil {
+                workPercent = defaultWorkPercent(for: option)
+            }
+            MultiDeviceReportBridge.saveRoleOverrideFromHostApp(
+                stableKey: item.stableTokenID,
+                roleRawValue: option.displayName
+            )
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: option.symbolName)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(tint(for: option))
+                    .frame(width: 26, height: 26)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(tint(for: option).opacity(0.14))
+                    )
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.displayName)
+                        .font(BrandTheme.displayFont(size: 15, weight: .semibold))
+                        .foregroundStyle(BrandTheme.textPrimary)
+
+                    Text(subtitle(for: option))
+                        .font(BrandTheme.captionFont(size: 11, weight: .regular))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                if option == selectedClass {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(BrandTheme.accentBlue)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var splitTimeSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("WORK")
+                        .font(BrandTheme.telemetryFont(size: 10, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(BrandTheme.workGreen)
+                    Text(DurationFormatting.shortHoursMinutes(minutes: workMinutes))
+                        .font(BrandTheme.roundedMetricFont(size: 22, weight: .bold))
+                        .foregroundStyle(BrandTheme.workGreen)
+                }
+
+                Spacer()
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("RELAX")
+                        .font(BrandTheme.telemetryFont(size: 10, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(BrandTheme.alertRed)
+                    Text(DurationFormatting.shortHoursMinutes(minutes: relaxMinutes))
+                        .font(BrandTheme.roundedMetricFont(size: 22, weight: .bold))
+                        .foregroundStyle(BrandTheme.alertRed)
+                }
+            }
+
+            GeometryReader { geo in
+                let width = max(1, geo.size.width)
+                let splitX = width * CGFloat(workPercent / 100.0)
+
+                ZStack(alignment: .leading) {
+                    HStack(spacing: 0) {
+                        Rectangle()
+                            .fill(BrandTheme.workGreen)
+                            .frame(width: max(0, splitX))
+                        Rectangle()
+                            .fill(BrandTheme.alertRed)
+                    }
+                    .clipShape(Capsule())
+
+                    Circle()
+                        .fill(Color.white)
+                        .overlay(Circle().strokeBorder(BrandTheme.inkBlack.opacity(0.15), lineWidth: 0.5))
+                        .frame(width: 26, height: 26)
+                        .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+                        .offset(x: min(max(0, splitX - 13), width - 26))
+                }
+                .frame(height: 30)
+                .contentShape(Rectangle())
+                // High priority: the sheet's ScrollView must not take the drag.
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let pct = min(100.0, max(0.0, Double(value.location.x / width) * 100.0))
+                            workPercent = pct
+                            let step = Int(pct / 10.0)
+                            if step != lastHapticStep {
+                                lastHapticStep = step
+                                HapticManager.rigidTick()
+                            }
+                        }
+                        .onEnded { _ in
+                            store.setAppWorkSplit(for: item.stableTokenID, workPercent: workPercent)
+                            HapticManager.lightTick()
+                        }
+                )
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Work and relax split")
+                .accessibilityValue("\(Int(workPercent.rounded())) percent work")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: workPercent = min(100, workPercent + 5)
+                    case .decrement: workPercent = max(0, workPercent - 5)
+                    @unknown default: break
+                    }
+                    store.setAppWorkSplit(for: item.stableTokenID, workPercent: workPercent)
+                }
+            }
+            .frame(height: 30)
+
+            Text("Drag the handle to set how much of \(DurationFormatting.shortHoursMinutes(minutes: totalMinutes)) counts as work (left) or relax (right).")
+                .font(BrandTheme.captionFont(size: 12, weight: .regular))
+                .foregroundStyle(BrandTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Divider().overlay(BrandTheme.divider)
+
+            HStack {
+                Button {
+                    HapticManager.selection()
+                    store.setAppWorkSplit(for: item.stableTokenID, workPercent: nil)
+                    workPercent = defaultWorkPercent(for: selectedClass)
+                } label: {
+                    Text("Use app category")
+                        .font(BrandTheme.captionFont(size: 13, weight: .semibold))
+                        .foregroundStyle(BrandTheme.accentBlue)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Text("\(Int(workPercent.rounded()))% work")
+                    .font(BrandTheme.telemetryFont(size: 12, weight: .semibold))
+                    .foregroundStyle(BrandTheme.textSecondary)
+            }
+        }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(BrandTheme.surfaceGraphite)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5)
+        )
+    }
+}
+
+/// Hosts Apple's ExtensionKit `DeviceActivityReport` spanning full screen on physical devices
+/// with a 7-day `.hourly` + `users: .all, devices: .all` window so MacBook Air + iPhone + iPad Ratio,
+/// 24-Hour Activity Rhythm, day stepping, and Live Screen Time Report render in one unified `ScrollView`.
+public struct EmbeddableScreenTimeReportView: View {
+    @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
+    @EnvironmentObject private var store: AppDataStore
+    public let selectedDate: Date
+    public let isFullScreen: Bool
+    public let reloadToken: Int
+    /// True when no floating tab bar covers the sheet's bottom edge, so the
+    /// report's sheets must not leave an empty strip for it.
+    public let sheetIsFlushWithBottom: Bool
+    public init(
+        selectedDate: Date,
+        isFullScreen: Bool = false,
+        reloadToken: Int = 0,
+        sheetIsFlushWithBottom: Bool = false
+    ) {
+        self.selectedDate = selectedDate
+        self.isFullScreen = isFullScreen
+        self.reloadToken = reloadToken
+        self.sheetIsFlushWithBottom = sheetIsFlushWithBottom
+    }
+
+    public var body: some View {
+        #if canImport(FamilyControls) && os(iOS) && !targetEnvironment(simulator)
+        if DeviceActivityReportAvailability.isEnabled, screenTimeService.systemAuthorizationApproved {
+            let cal = Calendar.current
+            let dayStart = cal.startOfDay(for: selectedDate)
+            let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+            let weekStart = isFullScreen
+                ? dayStart
+                : (cal.date(byAdding: .day, value: -6, to: dayStart) ?? dayStart)
+            let filter = DeviceActivityFilter(
+                segment: .hourly(during: DateInterval(start: weekStart, end: dayEnd)),
+                users: .all,
+                devices: .all
+            )
+
+            ZStack(alignment: .topLeading) {
+                ScreenTimeReportSkeletonView(
+                    rowCount: isFullScreen ? 8 : 5,
+                    showsHeroCards: !isFullScreen
+                )
+                .padding(.horizontal, BrandTheme.screenGutter)
+                .padding(.top, 10)
+
+                if isFullScreen {
+                    DeviceActivityReport(
+                        sheetIsFlushWithBottom ? .dailyFullReportFlush : .dailyFullReport,
+                        filter: filter
+                    )
+                    .id("full-\(dayStart.timeIntervalSince1970)-\(reloadToken)-\(store.hostConfigRevision)-\(sheetIsFlushWithBottom)")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    DeviceActivityReport(
+                        sheetIsFlushWithBottom ? .dailyRatioOverviewFlush : .dailyRatioOverview,
+                        filter: filter
+                    )
+                    .id("overview-\(weekStart.timeIntervalSince1970)-\(dayEnd.timeIntervalSince1970)-\(reloadToken)-\(store.hostConfigRevision)-\(sheetIsFlushWithBottom)")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .ignoresSafeArea(edges: .bottom)
+        }
+        #else
+        EmptyView()
+        #endif
+    }
+}
+
+/// Hosts Apple's ExtensionKit `DeviceActivityReport` for Trends across all synced devices.
+/// It asks Screen Time for hourly segments for 7 days or fewer, and daily segments for wider ranges.
+public struct EmbeddableTrendsDistributionReportView: View {
+    @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
+    @EnvironmentObject private var store: AppDataStore
+    public let startDate: Date
+    public let endDate: Date
+    public let isExpanded: Bool
+    public let reloadToken: Int
+    public init(
+        startDate: Date,
+        endDate: Date,
+        isExpanded: Bool = false,
+        reloadToken: Int = 0
+    ) {
+        self.startDate = startDate
+        self.endDate = endDate
+        self.isExpanded = isExpanded
+        self.reloadToken = reloadToken
+    }
+
+    /// Hourly segments keep each hour's real time, but they cost about 2.5 s over 28 days
+    /// on a physical iPhone. So recent ranges ask hourly, and wider ranges ask daily.
+    private func trendsFilter(startDate: Date) -> DeviceActivityFilter {
+        let cal = Calendar.current
+        let endStart = cal.startOfDay(for: Date())
+        let normEnd = cal.date(byAdding: .day, value: 1, to: endStart) ?? endStart.addingTimeInterval(86_400)
+        let rangeStart = cal.startOfDay(for: startDate)
+        let requestedDays = max(1, (cal.dateComponents([.day], from: rangeStart, to: endStart).day ?? 29) + 1)
+        let dayCount = min(30, requestedDays)
+        let isHourly = dayCount <= 7
+        let windowStart = isHourly
+            ? rangeStart
+            : (cal.date(byAdding: .day, value: -(dayCount - 1), to: endStart) ?? endStart)
+        let interval = DateInterval(start: windowStart, end: normEnd)
+        if isHourly {
+            return DeviceActivityFilter(segment: .hourly(during: interval), users: .all, devices: .all)
+        }
+        return DeviceActivityFilter(segment: .daily(during: interval), users: .all, devices: .all)
+    }
+
+    public var body: some View {
+        #if canImport(FamilyControls) && os(iOS) && !targetEnvironment(simulator)
+        if DeviceActivityReportAvailability.isEnabled, screenTimeService.systemAuthorizationApproved {
+            let filter = trendsFilter(startDate: startDate)
+
+            ZStack(alignment: .topLeading) {
+                ScreenTimeReportSkeletonView(
+                    rowCount: isExpanded ? 8 : 4,
+                    showsHeroCards: !isExpanded
+                )
+                .padding(.horizontal, BrandTheme.screenGutter)
+                .padding(.top, 10)
+
+                if isExpanded {
+                    DeviceActivityReport(.trendsDistributionFull, filter: filter)
+                        .id("trends-full-\(startDate.timeIntervalSince1970)-\(endDate.timeIntervalSince1970)-\(reloadToken)-\(store.hostConfigRevision)")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    DeviceActivityReport(.trendsDistribution, filter: filter)
+                        .id("trends-dashboard-\(startDate.timeIntervalSince1970)-\(endDate.timeIntervalSince1970)-\(reloadToken)-\(store.hostConfigRevision)")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .ignoresSafeArea(edges: .bottom)
+        }
+        #else
+        EmptyView()
+        #endif
+    }
+}

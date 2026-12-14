@@ -17,12 +17,12 @@ public struct GoalProgressCard: View {
             HStack {
                 Label {
                     Text("Daily Goals")
-                        .font(BrandTheme.displayFont(size: 18, weight: .bold))
+                        .font(BrandTheme.displayFont(size: 17, weight: .bold))
                         .foregroundStyle(BrandTheme.textPrimary)
                         .accessibilityAddTraits(.isHeader)
                 } icon: {
                     Image(systemName: "target")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(BrandTheme.workGreen)
                 }
 
@@ -33,42 +33,38 @@ public struct GoalProgressCard: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(evaluations.isEmpty ? "Set Goal" : "Manage")
-                            .font(BrandTheme.captionFont(size: 12, weight: .bold))
+                            .font(BrandTheme.captionFont(size: 11, weight: .bold))
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 9, weight: .bold))
                     }
-                    .foregroundStyle(BrandTheme.inkBlack)
+                    .foregroundStyle(BrandTheme.textPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(BrandTheme.surfaceGraphite))
-                    .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 1.5))
+                    .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressStyle(scaleAmount: 0.94))
             }
 
             if evaluations.isEmpty {
                 HStack(alignment: .center, spacing: 12) {
                     Image(systemName: "flag.checkered")
-                        .font(.title3)
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(BrandTheme.textSecondary)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("No active goal configured")
-                            .font(BrandTheme.displayFont(size: 15, weight: .bold))
-                            .foregroundStyle(BrandTheme.textPrimary)
-                        Text("Tap to set targets for work or relax.")
-                            .font(BrandTheme.captionFont(size: 12, weight: .regular))
-                            .foregroundStyle(BrandTheme.textSecondary)
-                    }
+                    Text("No active targets")
+                        .font(BrandTheme.displayFont(size: 13, weight: .bold))
+                        .foregroundStyle(BrandTheme.textPrimary)
                     Spacer()
                 }
-                .neoBrutalCard(offsetColor: BrandTheme.shadowBlack, padding: 14, cornerRadius: 18)
+                .telemetryCard(padding: 12, cornerRadius: 14)
                 .onTapGesture {
+                    HapticManager.selection()
                     onManageGoals()
                 }
             } else {
                 VStack(spacing: BrandTheme.spacingMD) {
                     ForEach(evaluations) { eval in
-                        TiltingGoalCardView(evaluation: eval, onSelect: onManageGoals)
+                        TelemetryGoalCardView(evaluation: eval, onSelect: onManageGoals)
                     }
                 }
             }
@@ -76,162 +72,93 @@ public struct GoalProgressCard: View {
     }
 }
 
-// MARK: - 3D Interactive Tilting Goal Card (Physics tilt on drag/touch)
+// MARK: - Modern Avionics Telemetry Goal Card
 
-public struct TiltingGoalCardView: View {
+public struct TelemetryGoalCardView: View {
+    @Environment(\.colorScheme) private var colorScheme
     public let evaluation: GoalEvaluationResult
-    public var onSelect: VoidClosure
+    public var onSelect: () -> Void
 
-    @State private var dragOffset: CGSize = .zero
-    @State private var isDragging: Bool = false
-
-    public typealias VoidClosure = () -> Void
-
-    public init(evaluation: GoalEvaluationResult, onSelect: @escaping VoidClosure) {
+    public init(evaluation: GoalEvaluationResult, onSelect: @escaping () -> Void) {
         self.evaluation = evaluation
         self.onSelect = onSelect
     }
 
-    public var body: some View {
-        let xRatio = max(-1.0, min(1.0, dragOffset.width / 130.0))
-        let yRatio = max(-1.0, min(1.0, dragOffset.height / 70.0))
-        let pitch = -Double(yRatio) * 14.0
-        let roll = Double(xRatio) * 14.0
-
-        let shadowOffsetX = 3.5 - CGFloat(xRatio) * 2.5
-        let shadowOffsetY = 3.5 - CGFloat(yRatio) * 2.5
-
-        let statusColor: Color = {
-            switch evaluation.status {
-            case .met, .inProgress: return BrandTheme.workGreen
-            case .exceededLimit: return BrandTheme.alertRed
-            case .outsideRange, .awaitingActivity: return BrandTheme.relaxNeutral
-            }
-        }()
-
-        let backingColor: Color = {
-            switch evaluation.goal.type {
-            case .dailyWorkTarget: return BrandTheme.shadowMint
-            case .dailyRelaxCeiling: return BrandTheme.shadowBlack
-            case .workToRelaxRatioRange: return BrandTheme.shadowPurple
-            }
-        }()
-
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 8) {
-                Image(systemName: evaluation.goal.type.symbolName)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(statusColor)
-
-                Text(evaluation.headline)
-                    .font(BrandTheme.displayFont(size: 16, weight: .bold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Image(systemName: evaluation.status.symbolName)
-                        .font(.system(size: 10, weight: .bold))
-                    Text(evaluation.status.badgeLabel)
-                        .font(BrandTheme.captionFont(size: 11, weight: .bold))
-                }
-                .foregroundStyle(statusColor)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(BrandTheme.surfaceGraphite))
-                .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 1.2))
-            }
-
-            // Progress bar
-            GeometryReader { geo in
-                let width = max(1, geo.size.width)
-                let fillWidth = max(6, width * CGFloat(max(0.0, min(1.0, evaluation.progressFraction))))
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(BrandTheme.raisedSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(BrandTheme.cardBorder, lineWidth: 1.2)
-                        )
-                        .frame(width: width, height: 9)
-
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(statusColor)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(BrandTheme.cardBorder, lineWidth: 1.2)
-                        )
-                        .frame(width: evaluation.progressFraction > 0 ? fillWidth : 0, height: 9)
-                }
-            }
-            .frame(height: 9)
-
-            HStack {
-                Text(evaluation.detailCopy)
-                    .font(BrandTheme.captionFont(size: 12, weight: .regular))
-                    .foregroundStyle(evaluation.status.isAlertState ? BrandTheme.alertRed : BrandTheme.textSecondary)
-
-                Spacer(minLength: 4)
-
-                if let met = evaluation.daysMetCount, let total = evaluation.totalEvaluatedDays {
-                    Text("\(met)/\(total) days met")
-                        .font(BrandTheme.captionFont(size: 11, weight: .bold).monospacedDigit())
-                        .foregroundStyle(BrandTheme.textPrimary)
-                }
-            }
+    private var statusColor: Color {
+        switch evaluation.status {
+        case .met, .inProgress: return BrandTheme.workGreen
+        case .exceededLimit: return BrandTheme.alertRed
+        case .outsideRange, .awaitingActivity: return BrandTheme.relaxNeutral
         }
-        .padding(14)
-        .background(
-            ZStack {
-                // Reactive solid offset shadow backing
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(backingColor)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(BrandTheme.cardBorder, lineWidth: 1.8)
-                    )
-                    .offset(x: shadowOffsetX, y: shadowOffsetY)
+    }
 
-                // Foreground Card
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(BrandTheme.surfaceGraphite)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(BrandTheme.cardBorder, lineWidth: 1.8)
-                    )
+    public var body: some View {
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 10) {
+                // Header Row
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: evaluation.goal.type.symbolName)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(statusColor)
+
+                    Text(evaluation.headline)
+                        .font(BrandTheme.displayFont(size: 15, weight: .bold))
+                        .foregroundStyle(BrandTheme.textPrimary)
+
+                    Spacer()
+
+                    // Telemetry Status Badge
+                    HStack(spacing: 4) {
+                        Image(systemName: evaluation.status.symbolName)
+                            .font(.system(size: 9, weight: .bold))
+                        Text(evaluation.status.badgeLabel)
+                            .font(BrandTheme.telemetryFont(size: 10, weight: .bold))
+                    }
+                    .foregroundStyle(statusColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(statusColor.opacity(colorScheme == .dark ? 0.12 : 0.08)))
+                    .overlay(Capsule().strokeBorder(statusColor.opacity(0.3), lineWidth: 0.5))
+                }
+
+                // Precision Progress Track
+                GeometryReader { geo in
+                    let width = max(1, geo.size.width)
+                    let fraction = CGFloat(max(0.0, min(1.0, evaluation.progressFraction)))
+                    let fillWidth = max(4, width * fraction)
+
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(BrandTheme.raisedSurface)
+                            .frame(width: width, height: 6)
+
+                        Capsule()
+                            .fill(statusColor)
+                            .frame(width: fillWidth, height: 6)
+                            .shadow(color: statusColor.opacity(colorScheme == .dark ? 0.4 : 0.2), radius: 3)
+                    }
+                }
+                .frame(height: 6)
+
+                // Bottom Meta Row
+                HStack {
+                    Text(evaluation.detailCopy)
+                        .font(BrandTheme.captionFont(size: 11, weight: .regular))
+                        .foregroundStyle(BrandTheme.textSecondary)
+
+                    Spacer()
+
+                    let percentage = Int((evaluation.progressFraction * 100.0).rounded())
+                    Text("\(percentage)%")
+                        .font(BrandTheme.telemetryFont(size: 11, weight: .bold))
+                        .foregroundStyle(statusColor)
+                }
             }
-        )
-        .rotation3DEffect(
-            .degrees(pitch),
-            axis: (x: 1.0, y: 0.0, z: 0.0),
-            perspective: 0.4
-        )
-        .rotation3DEffect(
-            .degrees(roll),
-            axis: (x: 0.0, y: 1.0, z: 0.0),
-            perspective: 0.4
-        )
-        .scaleEffect(isDragging ? 1.02 : 1.0)
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    withAnimation(.interactiveSpring(response: 0.2, dampingFraction: 0.6)) {
-                        dragOffset = value.translation
-                        isDragging = true
-                    }
-                }
-                .onEnded { value in
-                    let distance = hypot(value.translation.width, value.translation.height)
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
-                        dragOffset = .zero
-                        isDragging = false
-                    }
-                    if distance < 12 {
-                        onSelect()
-                    }
-                }
-        )
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(evaluation.headline), \(evaluation.detailCopy). Double tap to edit.")
+            .telemetryCard(padding: 14, cornerRadius: 14)
+        }
+        .buttonStyle(PressStyle(scaleAmount: 0.98))
     }
 }
+
+// Backward-compatible alias for any views referencing TiltingGoalCardView
+public typealias TiltingGoalCardView = TelemetryGoalCardView

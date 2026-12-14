@@ -2,14 +2,19 @@ import SwiftUI
 
 public struct TrendsAnalyticsScreen: View {
     @EnvironmentObject private var store: AppDataStore
+    @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
 
     public var onOpenAppClassification: () -> Void
     public var onOpenGoals: () -> Void
     public var onOpenManualAdjustments: () -> Void
     public var onOpenPermissionsInfo: () -> Void
 
-    @State private var draftCustomStart: Date = Date()
-    @State private var draftCustomEnd: Date = Date()
+    @State private var distributionClass: AppCategoryClass = .relax
+    @State private var isShowingFullDistribution: Bool = false
+    @State private var trendsReloadToken: Int = 0
+    @State private var editingAppItem: HostEditableAppItem? = nil
+    @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var rangeNamespace
 
     public init(
         onOpenAppClassification: @escaping () -> Void,
@@ -23,71 +28,91 @@ public struct TrendsAnalyticsScreen: View {
         self.onOpenPermissionsInfo = onOpenPermissionsInfo
     }
 
+    private var isUsingLiveExtensionDashboard: Bool {
+        #if canImport(FamilyControls) && os(iOS) && !targetEnvironment(simulator)
+        return DeviceActivityReportAvailability.isEnabled &&
+            screenTimeService.systemAuthorizationApproved &&
+            store.preferences.activeDataSource == .liveScreenTime
+        #else
+        return false
+        #endif
+    }
+
     public var body: some View {
         let report = store.report(for: store.selectedTrendsRange)
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
-                // Header
-                HStack {
-                    Text("Trends.")
-                        .font(BrandTheme.displayFont(size: 38, weight: .bold))
-                        .foregroundStyle(BrandTheme.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
+        Group {
+            if isUsingLiveExtensionDashboard {
+                liveExtensionTrendsShell(report: report)
+            } else {
+                localTrendsScrollBody(report: report)
+            }
+        }
+        .background(BrandTheme.canvasMidnight.ignoresSafeArea())
+        .navigationDestination(isPresented: $isShowingFullDistribution) {
+            FullTrendsDistributionView(
+                report: report,
+                onOpenAppClassification: onOpenAppClassification
+            )
+            .environmentObject(store)
+            .environmentObject(screenTimeService)
+            #if canImport(UIKit) && os(iOS)
+            .background(InteractivePopGestureEnabler())
+            #endif
+        }
+        .sheet(item: $editingAppItem) { item in
+            HostAppNativeRoleSheet(item: item)
+                .environmentObject(store)
+                .environmentObject(screenTimeService)
+        }
+    }
 
-                    Spacer()
-
-                    Button {
-                        onOpenManualAdjustments()
-                    } label: {
-                        Label("Adjust", systemImage: "plus.forwardslash.minus")
-                            .font(BrandTheme.captionFont(size: 12, weight: .semibold))
-                            .foregroundStyle(BrandTheme.textPrimary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
+    // MARK: - Physical Device Live Screen Time Shell (Native iOS 26 Top Bar Safe Area + Unified Extension ScrollView)
+    private func liveExtensionTrendsShell(report: PeriodReportSummary) -> some View {
+        EmbeddableTrendsDistributionReportView(
+            startDate: report.startDate,
+            endDate: report.endDate,
+            isExpanded: false,
+            reloadToken: trendsReloadToken
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(BrandTheme.canvasMidnight.ignoresSafeArea())
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("App Categories", action: onOpenAppClassification)
+                    Button("Manage Goals", action: onOpenGoals)
+                    Button("Add Manual Adjustment", action: onOpenManualAdjustments)
+                    Button("Refresh Screen Time") {
+                        HapticManager.lightTick()
+                        trendsReloadToken += 1
                     }
-                    .buttonStyle(.plain)
-                    .selectiveGlass(in: Capsule())
+                    Button("Settings") {
+                        HapticManager.selection()
+                        store.selectedTab = .settings
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(BrandTheme.textPrimary)
                 }
+            }
+        }
+    }
 
-                // Contextual Liquid Glass Date-Range Picker
+    // MARK: - Simulator / Sample / Manual Unified Trends Body
+    private func localTrendsScrollBody(report: PeriodReportSummary) -> some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
                 rangeSelectorPill
 
-                // Custom Range Native Date Selection & Validation Card
-                if store.selectedTrendsRange == .custom {
-                    customRangePickerCard(report: report)
-                }
-
-                // Partial-Data / Aggregation Granularity Disclosure
-                if let partialNote = report.partialDataNote {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "calendar.badge.clock")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(BrandTheme.relaxNeutral)
-                            .padding(.top, 2)
-                        Text(partialNote)
-                            .font(.caption)
-                            .foregroundStyle(BrandTheme.textSecondary)
-                        Spacer()
-                    }
-                    .padding(12)
-                    .background(
-                        RoundedRectangle(cornerRadius: BrandTheme.controlCornerRadius, style: .continuous)
-                            .fill(BrandTheme.surfaceGraphite)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: BrandTheme.controlCornerRadius, style: .continuous)
-                            .strokeBorder(BrandTheme.divider, lineWidth: 1)
-                    )
-                }
-
-                // Consolidated Period Analytics Card (Totals + Daily Averages + 30D Buckets)
                 consolidatedPeriodCard(report: report)
 
-                // Interactive Split Chart (Today Hourly / 30D Daily / 1Y Monthly / Custom Daily or Weekly)
                 InteractiveSplitChart(
-                    title: "\(store.selectedTrendsRange.fullTitle) (\(report.granularity.displayName))",
-                    subtitle: report.inclusiveDateRangeLabel,
+                    title: "Rhythm",
+                    subtitle: "\(report.granularity.displayName) breakdown",
                     points: report.seriesPoints,
                     style: Binding(
                         get: { store.preferences.preferredChartStyle },
@@ -98,428 +123,504 @@ public struct TrendsAnalyticsScreen: View {
                     )
                 )
 
-                // Previous Period Comparison Card
-                previousPeriodComparisonCard(report.baselineComparison)
+                fallbackAppDistributionCard(report: report)
 
-                // Goal Adherence across Period (Interactive 3D Tilting Cards)
                 GoalProgressCard(
                     evaluations: report.goalEvaluations,
                     onManageGoals: onOpenGoals
                 )
 
-                // Per-App Breakdown for Selected Range
-                appBreakdownCard(report: report)
-
-                Spacer(minLength: 28)
+                Spacer(minLength: 96)
             }
             .padding(.horizontal, BrandTheme.screenGutter)
             .padding(.top, BrandTheme.spacingMD)
         }
-        .background(BrandTheme.canvasMidnight.ignoresSafeArea())
-        .onAppear {
-            draftCustomStart = store.customRangeStart
-            draftCustomEnd = store.customRangeEnd
+        .navigationTitle("Trends")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("App Categories", action: onOpenAppClassification)
+                    Button("Manage Goals", action: onOpenGoals)
+                    Button("Add Manual Adjustment", action: onOpenManualAdjustments)
+                    Button("Settings") {
+                        HapticManager.selection()
+                        store.selectedTab = .settings
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(BrandTheme.textPrimary)
+                }
+            }
         }
+        .background(BrandTheme.canvasMidnight.ignoresSafeArea())
     }
 
-    // MARK: - Contextual Liquid Glass Range Selector
-
+    // MARK: - Swipable Liquid Glass Period Pill
     private var rangeSelectorPill: some View {
         HStack(spacing: 4) {
             ForEach(AnalyticsRangePreset.allCases) { preset in
                 let isSelected = (store.selectedTrendsRange == preset)
                 Button {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) {
+                    HapticManager.selection()
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
                         store.selectedTrendsRange = preset
                     }
-                    store.triggerHaptic(.selection)
                 } label: {
                     Text(preset.shortTitle)
-                        .font(BrandTheme.displayFont(size: 13, weight: isSelected ? .bold : .medium))
-                        .foregroundStyle(isSelected ? Color.white : BrandTheme.inkBlack)
+                        .font(BrandTheme.displayFont(size: 12, weight: isSelected ? .bold : .medium))
+                        .foregroundStyle(isSelected ? Color.white : BrandTheme.textSecondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         .background {
                             if isSelected {
                                 Capsule()
-                                    .fill(Color.black)
-                                    .overlay(
-                                        Capsule()
-                                            .strokeBorder(Color.white.opacity(0.3), lineWidth: 0.8)
-                                    )
+                                    .fill(BrandTheme.accentBlue)
+                                    .matchedGeometryEffect(id: "activeRangePill", in: rangeNamespace)
                             }
                         }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressStyle(scaleAmount: 0.96))
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }
         .padding(4)
-        .selectiveGlass(in: Capsule())
-    }
-
-    // MARK: - Custom Date Range Picker with End-Before-Start Rejection
-
-    private func customRangePickerCard(report: PeriodReportSummary) -> some View {
-        VStack(alignment: .leading, spacing: BrandTheme.spacingMD) {
-            HStack {
-                Label("Custom Inclusive Date Range", systemImage: "calendar.badge.plus")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-                Spacer()
-                Text(report.granularity.displayName)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(BrandTheme.workGreen)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(BrandTheme.raisedSurface))
-            }
-
-            HStack(spacing: BrandTheme.spacingMD) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Start Date (Inclusive)")
-                        .font(.caption)
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    DatePicker(
-                        "Start Date",
-                        selection: $draftCustomStart,
-                        displayedComponents: [.date]
-                    )
-                    .labelsHidden()
-                    .colorScheme(.dark)
-                }
-
-                Spacer()
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("End Date (Inclusive)")
-                        .font(.caption)
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    DatePicker(
-                        "End Date",
-                        selection: $draftCustomEnd,
-                        displayedComponents: [.date]
-                    )
-                    .labelsHidden()
-                    .colorScheme(.dark)
-                }
-            }
-
-            // Quick Test Presets & Apply Button
-            HStack(spacing: 8) {
-                Button {
-                    _ = store.updateCustomRange(start: draftCustomStart, end: draftCustomEnd)
-                } label: {
-                    Text("Apply Range")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(BrandTheme.midnightFixed)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Capsule().fill(BrandTheme.workGreen))
-                }
-                .buttonStyle(.plain)
-
-                Button("Last 7 Days") {
-                    let cal = store.activeCalendar
-                    let end = cal.startOfDay(for: Date())
-                    let start = cal.date(byAdding: .day, value: -6, to: end) ?? end
-                    draftCustomStart = start
-                    draftCustomEnd = end
-                    _ = store.updateCustomRange(start: start, end: end)
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(BrandTheme.textPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Capsule().fill(BrandTheme.raisedSurface))
-
-                Button("Last 90 Days") {
-                    let cal = store.activeCalendar
-                    let end = cal.startOfDay(for: Date())
-                    let start = cal.date(byAdding: .day, value: -89, to: end) ?? end
-                    draftCustomStart = start
-                    draftCustomEnd = end
-                    _ = store.updateCustomRange(start: start, end: end)
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(BrandTheme.textPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Capsule().fill(BrandTheme.raisedSurface))
-            }
-
-            if let errorMessage = store.customRangeErrorMessage {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(BrandTheme.alertRed)
-                    Text(errorMessage)
-                        .font(.caption)
-                        .foregroundStyle(BrandTheme.alertRed)
-                }
-                .padding(10)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(BrandTheme.raisedSurface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(BrandTheme.alertRed, lineWidth: 1)
-                )
-            } else {
-                Text("Inclusive boundary: \(report.inclusiveDateRangeLabel). Ranges up to 45 days use daily bars; longer ranges aggregate by week.")
-                    .font(.caption2)
-                    .foregroundStyle(BrandTheme.textSecondary)
-            }
+        .background {
+            Capsule()
+                .fill(.ultraThinMaterial)
         }
-        .graphiteCard()
+        .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
     }
 
-    // MARK: - Consolidated Period Analytics Card (Totals + Daily Averages + 30D Buckets)
-
+    // MARK: - Minimalist Ratio Summary Card
     private func consolidatedPeriodCard(report: PeriodReportSummary) -> some View {
-        VStack(alignment: .leading, spacing: BrandTheme.spacingMD) {
-            // Header Row: Date & Range Badge
-            HStack(alignment: .center, spacing: 8) {
-                Label {
-                    Text(report.inclusiveDateRangeLabel)
-                        .font(BrandTheme.captionFont(size: 13, weight: .semibold))
-                        .foregroundStyle(BrandTheme.textSecondary)
-                } icon: {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(BrandTheme.textSecondary)
-                }
-
-                Spacer()
-
-                // Sleek status tag (compact, not oversized pale status)
-                if report.totalWorkMinutes == 0 && report.totalRelaxMinutes == 0 {
-                    Text("NO ACTIVITY")
-                        .font(BrandTheme.captionFont(size: 10, weight: .bold))
-                        .foregroundStyle(BrandTheme.textSecondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.white))
-                        .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.2))
-                } else {
-                    Text(report.granularity.displayName.uppercased())
-                        .font(BrandTheme.captionFont(size: 10, weight: .bold))
-                        .tracking(0.6)
-                        .foregroundStyle(BrandTheme.workGreen)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.white))
-                        .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.2))
-                }
-            }
-
-            // Hero Ratio Numeral
-            VStack(alignment: .leading, spacing: 4) {
-                Text("WORK : RELAX RATIO")
-                    .font(BrandTheme.captionFont(size: 11, weight: .bold))
-                    .tracking(1.0)
-                    .foregroundStyle(BrandTheme.textSecondary)
-
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(report.ratioDisplay)
-                        .font(BrandTheme.roundedMetricFont(size: 48, weight: .bold))
+                        .font(BrandTheme.roundedMetricFont(size: 44, weight: .black))
                         .foregroundStyle(BrandTheme.textPrimary)
 
-                    Text(report.ratioExplanation)
-                        .font(BrandTheme.captionFont(size: 12, weight: .regular))
+                    Text("AVERAGE RATIO · ALL DEVICES")
+                        .font(BrandTheme.displayFont(size: 10, weight: .bold))
+                        .tracking(1.0)
                         .foregroundStyle(BrandTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
+
+                Spacer()
             }
 
-            // Proportional Balance Bar
             TwoColorBalanceBar(
                 workMinutes: report.totalWorkMinutes,
                 relaxMinutes: report.totalRelaxMinutes
             )
 
-            // Consolidated 2-Column Metrics (Period Totals & Daily Averages)
             HStack(spacing: BrandTheme.spacingMD) {
-                // Work Column
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "briefcase.fill")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(BrandTheme.workGreen)
-                        Text("WORK")
-                            .font(BrandTheme.displayFont(size: 12, weight: .bold))
-                            .tracking(0.8)
-                            .foregroundStyle(BrandTheme.workGreen)
-                    }
-
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(DurationFormatting.shortHoursMinutes(minutes: report.totalWorkMinutes))
-                            .font(BrandTheme.roundedMetricFont(size: 22, weight: .bold))
-                            .foregroundStyle(BrandTheme.textPrimary)
-                        Text("total")
-                            .font(BrandTheme.captionFont(size: 12, weight: .regular))
-                            .foregroundStyle(BrandTheme.textSecondary)
-                    }
-
-                    Text("Avg \(DurationFormatting.shortHoursMinutes(minutes: report.dailyAverageWorkMinutes)) / day")
-                        .font(BrandTheme.captionFont(size: 12, weight: .semibold).monospacedDigit())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("WORK")
+                        .font(BrandTheme.displayFont(size: 11, weight: .bold))
                         .foregroundStyle(BrandTheme.textSecondary)
+                    Text(DurationFormatting.shortHoursMinutes(minutes: report.totalWorkMinutes))
+                        .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                        .foregroundStyle(BrandTheme.workGreen)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(BrandTheme.raisedSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(BrandTheme.workGreen.opacity(0.08))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(BrandTheme.cardBorder.opacity(0.6), lineWidth: 1.2)
-                        )
-                )
+                .background(RoundedRectangle(cornerRadius: 14).fill(BrandTheme.surfaceGraphite))
 
-                // Relax Column
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "cup.and.saucer.fill")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(BrandTheme.relaxNeutral)
-                        Text("RELAX")
-                            .font(BrandTheme.displayFont(size: 12, weight: .bold))
-                            .tracking(0.8)
-                            .foregroundStyle(BrandTheme.relaxNeutral)
-                    }
-
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(DurationFormatting.shortHoursMinutes(minutes: report.totalRelaxMinutes))
-                            .font(BrandTheme.roundedMetricFont(size: 22, weight: .bold))
-                            .foregroundStyle(BrandTheme.textPrimary)
-                        Text("total")
-                            .font(BrandTheme.captionFont(size: 12, weight: .regular))
-                            .foregroundStyle(BrandTheme.textSecondary)
-                    }
-
-                    Text("Avg \(DurationFormatting.shortHoursMinutes(minutes: report.dailyAverageRelaxMinutes)) / day")
-                        .font(BrandTheme.captionFont(size: 12, weight: .semibold).monospacedDigit())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("RELAX")
+                        .font(BrandTheme.displayFont(size: 11, weight: .bold))
                         .foregroundStyle(BrandTheme.textSecondary)
+                    Text(DurationFormatting.shortHoursMinutes(minutes: report.totalRelaxMinutes))
+                        .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                        .foregroundStyle(BrandTheme.textPrimary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(BrandTheme.raisedSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(BrandTheme.relaxNeutral.opacity(0.08))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(BrandTheme.cardBorder.opacity(0.6), lineWidth: 1.2)
-                        )
-                )
+                .background(RoundedRectangle(cornerRadius: 14).fill(BrandTheme.surfaceGraphite))
+            }
+        }
+        .telemetryCard()
+    }
+
+    // MARK: - Seamless App & Site Distribution Section (No Box, No Shadow, Tappable Rows)
+    private func fallbackAppDistributionCard(report: PeriodReportSummary) -> some View {
+        let activeApps = report.appSummaries.filter { summary in
+            summary.durationSeconds > 0 &&
+            summary.classification == distributionClass &&
+            !summary.stableTokenID.hasPrefix("token.monitor.") &&
+            !summary.stableTokenID.hasPrefix("token.multidevice.") &&
+            !summary.stableTokenID.hasPrefix("token.app.") &&
+            !AppDataStore.legacyCategoryTokens.contains(summary.stableTokenID) &&
+            !AppDataStore.legacyCategoryNames.contains(summary.displayName)
+        }
+        let totalSeconds = activeApps.map(\.durationSeconds).reduce(0, +)
+
+        struct SliceItem: Identifiable {
+            let id: String
+            let percentage: Double
+            let color: Color
+        }
+
+        let sliceColors: [Color] = distributionClass == .work
+            ? [BrandTheme.workGreen, BrandTheme.accentBlue, Color.teal, Color.mint, BrandTheme.textMuted]
+            : [BrandTheme.alertRed, Color.orange, Color.yellow, Color.pink, BrandTheme.textMuted]
+
+        let slices: [SliceItem] = {
+            guard totalSeconds > 0 else { return [] }
+            let topFour = Array(activeApps.prefix(4))
+            var result: [SliceItem] = []
+
+            for (idx, app) in topFour.enumerated() {
+                let pct = (Double(app.durationSeconds) / Double(totalSeconds)) * 100.0
+                result.append(SliceItem(
+                    id: app.stableTokenID,
+                    percentage: pct,
+                    color: sliceColors[idx % sliceColors.count]
+                ))
             }
 
-            // Footer note
-            HStack {
-                Text("\(report.calendarDayCount) calendar days in period")
+            let topFourSeconds = topFour.map(\.durationSeconds).reduce(0, +)
+            let otherSeconds = totalSeconds - topFourSeconds
+            if otherSeconds > 0 {
+                let otherPct = (Double(otherSeconds) / Double(totalSeconds)) * 100.0
+                result.append(SliceItem(
+                    id: "other.aggregate",
+                    percentage: otherPct,
+                    color: sliceColors[4]
+                ))
+            }
+            return result
+        }()
+
+        return VStack(alignment: .leading, spacing: 14) {
+            Rectangle()
+                .fill(BrandTheme.divider)
+                .frame(height: 0.5)
+
+            HStack(alignment: .center) {
+                Text("APP & SITE DISTRIBUTION")
+                    .font(BrandTheme.displayFont(size: 11, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundStyle(BrandTheme.textSecondary)
+
+                Spacer()
+
+                Button {
+                    HapticManager.selection()
+                    isShowingFullDistribution = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("View More")
+                            .font(BrandTheme.captionFont(size: 11, weight: .semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                    }
+                    .foregroundStyle(BrandTheme.accentBlue)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(BrandTheme.accentBlue.opacity(0.14)))
+                }
+                .buttonStyle(PressStyle(scaleAmount: 0.94))
+            }
+
+            HStack(alignment: .center) {
+                Text("% of \(distributionClass.displayName) Screen Time (\(DurationFormatting.shortHoursMinutes(minutes: Int((Double(totalSeconds) / 60.0).rounded()))))")
                     .font(BrandTheme.captionFont(size: 11, weight: .medium))
                     .foregroundStyle(BrandTheme.textSecondary)
+
                 Spacer()
-                if report.totalUnclassifiedMinutes > 0 {
-                    Text("\(DurationFormatting.shortHoursMinutes(minutes: report.totalUnclassifiedMinutes)) unclassified")
-                        .font(BrandTheme.captionFont(size: 11, weight: .medium))
-                        .foregroundStyle(BrandTheme.textSecondary)
-                }
-            }
-        }
-        .neoBrutalCard(offsetColor: BrandTheme.shadowBlack, padding: 18, cornerRadius: 22, offsetX: 3.5, offsetY: 3.5)
-    }
 
-    private func previousPeriodComparisonCard(_ comparison: BaselineComparisonSummary) -> some View {
-        VStack(alignment: .leading, spacing: BrandTheme.spacingSM) {
-            HStack {
-                Label("Comparison vs. \(comparison.baselineName.capitalized)", systemImage: "chart.line.uptrend.xyaxis")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-            }
-
-            Text(comparison.workComparisonSentence)
-                .font(.subheadline)
-                .foregroundStyle(BrandTheme.textPrimary)
-
-            Text(comparison.relaxComparisonSentence)
-                .font(.caption)
-                .foregroundStyle(BrandTheme.textSecondary)
-        }
-        .graphiteCard()
-    }
-
-    private func appBreakdownCard(report: PeriodReportSummary) -> some View {
-        let nonZeroApps = report.appSummaries.filter { $0.durationMinutes > 0 }
-
-        return VStack(alignment: .leading, spacing: BrandTheme.spacingMD) {
-            HStack {
-                Text("Apps in Selected Period")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Classify All") {
-                    onOpenAppClassification()
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(BrandTheme.workGreen)
-            }
-
-            if nonZeroApps.isEmpty {
-                Text("No per-app source buckets recorded for this range.")
-                    .font(.caption)
-                    .foregroundStyle(BrandTheme.textSecondary)
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(nonZeroApps.prefix(8)) { item in
-                        HStack(spacing: 10) {
-                            Image(systemName: item.symbolName)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(BrandTheme.color(for: item.classification))
-                                .frame(width: 28, height: 28)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(BrandTheme.raisedSurface)
-                                )
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.displayName)
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(BrandTheme.textPrimary)
-                                HStack(spacing: 4) {
-                                    Image(systemName: item.classification.symbolName)
-                                        .font(.system(size: 10))
-                                    Text(item.classification.displayName)
-                                        .font(.caption2.weight(.semibold))
-                                }
-                                .foregroundStyle(BrandTheme.color(for: item.classification))
+                HStack(spacing: 4) {
+                    ForEach([AppCategoryClass.work, AppCategoryClass.relax], id: \.self) { category in
+                        let isSelected = (distributionClass == category)
+                        let tint = category == .work ? BrandTheme.workGreen : BrandTheme.alertRed
+                        Button {
+                            HapticManager.selection()
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                                distributionClass = category
                             }
-
-                            Spacer()
-
-                            Text(DurationFormatting.shortHoursMinutes(minutes: item.durationMinutes))
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(BrandTheme.textPrimary)
+                        } label: {
+                            Text(category.displayName)
+                                .font(BrandTheme.captionFont(size: 11, weight: isSelected ? .bold : .medium))
+                                .foregroundStyle(isSelected ? (category == .work && colorScheme == .dark ? Color.black : Color.white) : BrandTheme.textSecondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(isSelected ? tint : BrandTheme.raisedSurface))
                         }
-                        .padding(10)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(BrandTheme.raisedSurface)
-                        )
+                        .buttonStyle(PressStyle(scaleAmount: 0.94))
+                    }
+                }
+            }
+
+            if slices.isEmpty {
+                Text("No \(distributionClass.displayName.lowercased()) app activity recorded in this period.")
+                    .font(BrandTheme.captionFont(size: 13, weight: .regular))
+                    .foregroundStyle(BrandTheme.textSecondary)
+                    .padding(.vertical, 8)
+            } else {
+                GeometryReader { geo in
+                    let totalWidth = geo.size.width
+                    let spacing: CGFloat = 2
+                    let totalSpacing = spacing * CGFloat(max(0, slices.count - 1))
+                    let availableWidth = max(0, totalWidth - totalSpacing)
+
+                    HStack(spacing: spacing) {
+                        ForEach(slices) { slice in
+                            let segmentWidth = max(4, availableWidth * (slice.percentage / 100.0))
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(slice.color)
+                                .frame(width: segmentWidth)
+                        }
+                    }
+                }
+                .frame(height: 6)
+
+                VStack(spacing: 0) {
+                    ForEach(Array(activeApps.prefix(4).enumerated()), id: \.element.id) { idx, item in
+                        let sharePct = totalSeconds > 0 ? (Double(item.durationSeconds) / Double(totalSeconds)) * 100.0 : 0.0
+                        let rowColor = sliceColors[min(idx, sliceColors.count - 1)]
+
+                        Button {
+                            HapticManager.selection()
+                            editingAppItem = HostEditableAppItem(
+                                stableTokenID: item.stableTokenID,
+                                displayName: item.displayName,
+                                symbolName: item.symbolName,
+                                deviceBadge: item.deviceBadge,
+                                durationMinutes: item.durationMinutes,
+                                currentClass: item.classification
+                            )
+                        } label: {
+                            VStack(spacing: 0) {
+                                HStack(spacing: 10) {
+                                    SystemTokenRowLabel(
+                                        tokenID: item.stableTokenID,
+                                        fallbackName: item.displayName,
+                                        fallbackSymbol: item.symbolName,
+                                        tintColor: rowColor
+                                    )
+
+                                    Spacer()
+
+                                    Image(systemName: item.deviceIcon)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(BrandTheme.textSecondary)
+
+                                    Text(DurationFormatting.shortHoursMinutes(minutes: item.durationMinutes))
+                                        .font(BrandTheme.roundedMetricFont(size: 14, weight: .bold))
+                                        .foregroundStyle(BrandTheme.textPrimary)
+
+                                    Text(String(format: "%.0f%%", sharePct))
+                                        .font(BrandTheme.telemetryFont(size: 11, weight: .bold))
+                                        .foregroundStyle(rowColor)
+                                        .frame(width: 36, alignment: .trailing)
+                                }
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
+
+                                if idx < min(4, activeApps.count) - 1 {
+                                    Rectangle()
+                                        .fill(BrandTheme.divider)
+                                        .frame(height: 0.5)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
         }
-        .graphiteCard()
+        .padding(.top, 4)
+    }
+}
+
+// MARK: - Dedicated Full Work, Relax & Other Distribution Page ("View More")
+
+public struct FullTrendsDistributionView: View {
+    @EnvironmentObject private var store: AppDataStore
+    @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
+    @Environment(\.dismiss) private var dismiss
+
+    public let report: PeriodReportSummary
+    public var onOpenAppClassification: () -> Void
+    @State private var reloadToken: Int = 0
+    @State private var editingAppItem: HostEditableAppItem? = nil
+
+    public init(report: PeriodReportSummary, onOpenAppClassification: @escaping () -> Void) {
+        self.report = report
+        self.onOpenAppClassification = onOpenAppClassification
+    }
+
+    private var isUsingLiveExtension: Bool {
+        #if canImport(FamilyControls) && os(iOS) && !targetEnvironment(simulator)
+        return DeviceActivityReportAvailability.isEnabled &&
+            screenTimeService.systemAuthorizationApproved &&
+            store.preferences.activeDataSource == .liveScreenTime
+        #else
+        return false
+        #endif
+    }
+
+    public var body: some View {
+        Group {
+            if isUsingLiveExtension {
+                EmbeddableTrendsDistributionReportView(
+                    startDate: report.startDate,
+                    endDate: report.endDate,
+                    isExpanded: true,
+                    reloadToken: reloadToken
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                fallbackFullList
+            }
+        }
+        .background(BrandTheme.canvasMidnight.ignoresSafeArea())
+        .navigationTitle("App & Site Distribution")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Manage Apps") {
+                    HapticManager.selection()
+                    onOpenAppClassification()
+                }
+                .font(BrandTheme.captionFont(size: 13, weight: .semibold))
+                .foregroundStyle(BrandTheme.accentBlue)
+            }
+        }
+        .sheet(item: $editingAppItem) { item in
+            HostAppNativeRoleSheet(item: item)
+                .environmentObject(store)
+                .environmentObject(screenTimeService)
+        }
+    }
+
+    private var fallbackFullList: some View {
+        let latestReport = store.report(for: store.selectedTrendsRange)
+        let relaxApps = filteredApps(from: latestReport, for: .relax)
+        let relaxTotal = relaxApps.map(\.durationSeconds).reduce(0, +)
+        let workApps = filteredApps(from: latestReport, for: .work)
+        let workTotal = workApps.map(\.durationSeconds).reduce(0, +)
+        let otherApps = filteredApps(from: latestReport, for: .unclassified)
+        let otherTotal = otherApps.map(\.durationSeconds).reduce(0, +)
+
+        return ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 24) {
+                fallbackSection(
+                    title: "RELAX SCREEN TIME",
+                    items: relaxApps,
+                    totalSeconds: relaxTotal,
+                    accent: BrandTheme.alertRed
+                )
+                fallbackSection(
+                    title: "WORK SCREEN TIME",
+                    items: workApps,
+                    totalSeconds: workTotal,
+                    accent: BrandTheme.workGreen
+                )
+                if !otherApps.isEmpty {
+                    fallbackSection(
+                        title: "OTHER SCREEN TIME",
+                        items: otherApps,
+                        totalSeconds: otherTotal,
+                        accent: BrandTheme.textSecondary
+                    )
+                }
+
+                Spacer(minLength: 88)
+            }
+            .padding(.horizontal, BrandTheme.screenGutter)
+            .padding(.top, 16)
+        }
+    }
+
+    private func filteredApps(from sourceReport: PeriodReportSummary, for category: AppCategoryClass) -> [AppUsageItemSummary] {
+        sourceReport.appSummaries.filter { summary in
+            summary.durationSeconds > 0 &&
+            summary.classification == category &&
+            !summary.stableTokenID.hasPrefix("token.monitor.") &&
+            !summary.stableTokenID.hasPrefix("token.multidevice.") &&
+            !summary.stableTokenID.hasPrefix("token.app.") &&
+            !AppDataStore.legacyCategoryTokens.contains(summary.stableTokenID) &&
+            !AppDataStore.legacyCategoryNames.contains(summary.displayName)
+        }
+    }
+
+    @ViewBuilder
+    private func fallbackSection(title: String, items: [AppUsageItemSummary], totalSeconds: Int, accent: Color) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title)
+                    .font(BrandTheme.telemetryFont(size: 11, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundStyle(BrandTheme.textSecondary)
+                Spacer()
+                Text(DurationFormatting.shortHoursMinutes(minutes: Int((Double(totalSeconds) / 60.0).rounded())))
+                    .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                    .foregroundStyle(accent)
+            }
+
+            if items.isEmpty || totalSeconds <= 0 {
+                Text("No activity recorded in this period.")
+                    .font(BrandTheme.captionFont(size: 13, weight: .regular))
+                    .foregroundStyle(BrandTheme.textSecondary)
+                    .padding(.vertical, 6)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        let pct = (Double(item.durationSeconds) / Double(totalSeconds)) * 100.0
+                        Button {
+                            HapticManager.selection()
+                            editingAppItem = HostEditableAppItem(
+                                stableTokenID: item.stableTokenID,
+                                displayName: item.displayName,
+                                symbolName: item.symbolName,
+                                deviceBadge: item.deviceBadge,
+                                durationMinutes: item.durationMinutes,
+                                currentClass: item.classification
+                            )
+                        } label: {
+                            VStack(spacing: 0) {
+                                HStack(spacing: 10) {
+                                    SystemTokenRowLabel(
+                                        tokenID: item.stableTokenID,
+                                        fallbackName: item.displayName,
+                                        fallbackSymbol: item.symbolName,
+                                        tintColor: accent
+                                    )
+                                    Spacer()
+                                    Image(systemName: item.deviceIcon)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(BrandTheme.textSecondary)
+                                    Text(DurationFormatting.shortHoursMinutes(minutes: item.durationMinutes))
+                                        .font(BrandTheme.roundedMetricFont(size: 15, weight: .bold))
+                                        .foregroundStyle(BrandTheme.textPrimary)
+                                    Text(String(format: "%.0f%%", pct))
+                                        .font(BrandTheme.telemetryFont(size: 12, weight: .bold))
+                                        .foregroundStyle(accent)
+                                        .frame(minWidth: 36, alignment: .trailing)
+                                }
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
+
+                                if index < items.count - 1 {
+                                    Rectangle()
+                                        .fill(BrandTheme.divider)
+                                        .frame(height: 0.5)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Rectangle()
+                .fill(BrandTheme.divider)
+                .frame(height: 0.5)
+        }
     }
 }

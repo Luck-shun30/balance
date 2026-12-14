@@ -3,6 +3,10 @@ import SwiftUI
 
 @main
 struct BalanceWidgetsBundle: WidgetBundle {
+    init() {
+        FontRegistration.registerFontsIfNeeded()
+    }
+
     @WidgetBundleBuilder
     var body: some Widget {
         WorkRelaxSmallWidget()
@@ -15,12 +19,15 @@ struct BalanceWidgetsBundle: WidgetBundle {
 
 struct BalanceTimelineProvider: TimelineProvider {
     func placeholder(in context: Context) -> BalanceWidgetEntry {
-        BalanceWidgetEntry(date: Date(), snapshot: WidgetBridgeStore.loadSnapshot())
+        BalanceWidgetEntry(date: Date(), snapshot: .sample)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (BalanceWidgetEntry) -> Void) {
-        let entry = BalanceWidgetEntry(date: Date(), snapshot: WidgetBridgeStore.loadSnapshot())
-        completion(entry)
+        if context.isPreview {
+            completion(BalanceWidgetEntry(date: Date(), snapshot: .sample))
+        } else {
+            completion(BalanceWidgetEntry(date: Date(), snapshot: WidgetBridgeStore.loadSnapshot()))
+        }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<BalanceWidgetEntry>) -> Void) {
@@ -43,21 +50,27 @@ struct WidgetBalanceBar: View {
     let relaxMinutes: Int
 
     var body: some View {
-        let total = max(1, workMinutes + relaxMinutes)
-        let workRatio = CGFloat(workMinutes) / CGFloat(total)
-
         GeometryReader { geo in
-            let w = geo.size.width
-            HStack(spacing: 2) {
-                if workMinutes > 0 {
-                    Capsule()
-                        .fill(WidgetTheme.workGreen)
-                        .frame(width: max(4, (w - 2) * workRatio))
-                }
-                if relaxMinutes > 0 {
-                    Capsule()
-                        .fill(WidgetTheme.relaxNeutral)
-                        .frame(maxWidth: .infinity)
+            let total = workMinutes + relaxMinutes
+            let width = geo.size.width
+
+            if total == 0 {
+                Capsule().fill(WidgetTheme.cardBorder)
+            } else {
+                let spacing: CGFloat = (workMinutes > 0 && relaxMinutes > 0) ? 2 : 0
+                let available = max(0, width - spacing)
+
+                HStack(spacing: spacing) {
+                    if workMinutes > 0 {
+                        Capsule()
+                            .fill(WidgetTheme.workGreen)
+                            .frame(width: max(4, available * CGFloat(workMinutes) / CGFloat(total)))
+                    }
+                    if relaxMinutes > 0 {
+                        Capsule()
+                            .fill(WidgetTheme.relaxNeutral)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             }
         }
@@ -87,14 +100,14 @@ struct SmallWidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("WORK : RELAX")
-                    .font(.system(size: 9, weight: .bold))
-                    .tracking(0.6)
+                Text("DAILY RATIO")
+                    .font(Font.custom("Inter-Bold", size: 9))
+                    .tracking(1.0)
                     .foregroundStyle(WidgetTheme.textSecondary)
                 Spacer()
-                if snapshot.isStale {
+                if snapshot.showsStaleBadge {
                     Text("STALE")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(Font.custom("Inter-Bold", size: 8))
                         .foregroundStyle(WidgetTheme.relaxNeutral)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
@@ -105,7 +118,7 @@ struct SmallWidgetView: View {
             Spacer(minLength: 0)
 
             Text(snapshot.ratioFormatted)
-                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .font(Font.custom("BarlowCondensed-Bold", size: 32))
                 .monospacedDigit()
                 .foregroundStyle(WidgetTheme.textPrimary)
 
@@ -114,22 +127,21 @@ struct SmallWidgetView: View {
             Spacer(minLength: 0)
 
             HStack(spacing: 8) {
-                HStack(spacing: 3) {
-                    Circle().fill(WidgetTheme.workGreen).frame(width: 5, height: 5)
-                    Text(DurationFormatting.shortHoursMinutes(minutes: snapshot.workMinutes))
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(WidgetTheme.workGreen)
-                }
+                Text("W \(DurationFormatting.shortHoursMinutes(minutes: snapshot.workMinutes))")
+                    .font(Font.custom("Inter-SemiBold", size: 10).monospacedDigit())
+                    .foregroundStyle(WidgetTheme.workGreen)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Spacer()
-                HStack(spacing: 3) {
-                    Circle().fill(WidgetTheme.relaxNeutral).frame(width: 5, height: 5)
-                    Text(DurationFormatting.shortHoursMinutes(minutes: snapshot.relaxMinutes))
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(WidgetTheme.relaxNeutral)
-                }
+                Text("R \(DurationFormatting.shortHoursMinutes(minutes: snapshot.relaxMinutes))")
+                    .font(Font.custom("Inter-SemiBold", size: 10).monospacedDigit())
+                    .foregroundStyle(WidgetTheme.relaxNeutral)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
         }
         .padding(12)
+        .widgetURL(URL(string: "workrelax://overview"))
     }
 }
 
@@ -156,13 +168,15 @@ struct MediumWidgetView: View {
         HStack(spacing: 16) {
             // Left Hero
             VStack(alignment: .leading, spacing: 6) {
-                Text("WORK : RELAX")
-                    .font(.system(size: 9, weight: .bold))
-                    .tracking(0.6)
+                Text("DAILY RATIO • \(snapshot.todayDateLabel.uppercased())")
+                    .font(Font.custom("Inter-Bold", size: 9))
+                    .tracking(1.0)
                     .foregroundStyle(WidgetTheme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
 
                 Text(snapshot.ratioFormatted)
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .font(Font.custom("BarlowCondensed-Bold", size: 34))
                     .monospacedDigit()
                     .foregroundStyle(WidgetTheme.textPrimary)
 
@@ -170,16 +184,16 @@ struct MediumWidgetView: View {
 
                 HStack(spacing: 8) {
                     Label(DurationFormatting.shortHoursMinutes(minutes: snapshot.workMinutes), systemImage: "briefcase.fill")
-                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .font(Font.custom("Inter-SemiBold", size: 10).monospacedDigit())
                         .foregroundStyle(WidgetTheme.workGreen)
                     Label(DurationFormatting.shortHoursMinutes(minutes: snapshot.relaxMinutes), systemImage: "cup.and.saucer.fill")
-                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .font(Font.custom("Inter-SemiBold", size: 10).monospacedDigit())
                         .foregroundStyle(WidgetTheme.relaxNeutral)
                 }
 
                 if let goal = snapshot.goalDetail {
                     Text(goal)
-                        .font(.system(size: 9))
+                        .font(Font.custom("Inter-Medium", size: 9))
                         .foregroundStyle(snapshot.isOverGoalWarning ? WidgetTheme.alertRed : WidgetTheme.textSecondary)
                         .lineLimit(1)
                 }
@@ -190,7 +204,7 @@ struct MediumWidgetView: View {
             if !snapshot.sevenDaySplits.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("7-DAY SPLIT")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(Font.custom("Inter-Bold", size: 8))
                         .tracking(0.5)
                         .foregroundStyle(WidgetTheme.textSecondary)
 
@@ -217,7 +231,7 @@ struct MediumWidgetView: View {
                                     }
                                 }
                                 Text(String(pt.label.prefix(2)))
-                                    .font(.system(size: 7).monospacedDigit())
+                                    .font(Font.custom("Inter-SemiBold", size: 7).monospacedDigit())
                                     .foregroundStyle(WidgetTheme.textSecondary)
                                     .lineLimit(1)
                             }
@@ -228,6 +242,7 @@ struct MediumWidgetView: View {
             }
         }
         .padding(14)
+        .widgetURL(URL(string: "workrelax://overview"))
     }
 }
 
@@ -255,31 +270,26 @@ struct LargeWidgetView: View {
             // Header: DAILY RATIO + Sparkle
             HStack {
                 Text("DAILY RATIO")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(Font.custom("Inter-Bold", size: 11))
                     .tracking(1.2)
                     .foregroundStyle(WidgetTheme.textSecondary)
 
                 Spacer()
 
-                HStack(spacing: 5) {
-                    Image(systemName: "sparkle")
-                        .font(.caption2)
-                        .foregroundStyle(WidgetTheme.workGreen)
-                    Text(snapshot.todayDateLabel)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(WidgetTheme.textSecondary)
-                }
+                Text(snapshot.todayDateLabel)
+                    .font(Font.custom("Inter-Medium", size: 11))
+                    .foregroundStyle(WidgetTheme.textSecondary)
             }
 
-            // Hero Ratio: large numerals like Onboarding card
+            // Hero Ratio: large Barlow Condensed numerals
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(snapshot.ratioFormatted)
-                    .font(.system(size: 46, weight: .bold, design: .rounded))
+                    .font(Font.custom("BarlowCondensed-Bold", size: 48))
                     .monospacedDigit()
                     .foregroundStyle(WidgetTheme.textPrimary)
 
                 Text("Work to Relax")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(Font.custom("Inter-Medium", size: 13))
                     .foregroundStyle(WidgetTheme.textSecondary)
 
                 Spacer()
@@ -291,13 +301,13 @@ struct LargeWidgetView: View {
             // Durations Row with Icons
             HStack(spacing: 16) {
                 Label("\(DurationFormatting.shortHoursMinutes(minutes: snapshot.workMinutes)) Work", systemImage: "briefcase.fill")
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .font(Font.custom("Inter-SemiBold", size: 13).monospacedDigit())
                     .foregroundStyle(WidgetTheme.workGreen)
 
                 Spacer()
 
                 Label("\(DurationFormatting.shortHoursMinutes(minutes: snapshot.relaxMinutes)) Relax", systemImage: "cup.and.saucer.fill")
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .font(Font.custom("Inter-SemiBold", size: 13).monospacedDigit())
                     .foregroundStyle(WidgetTheme.relaxNeutral)
             }
 
@@ -331,7 +341,7 @@ struct LargeWidgetView: View {
             // Clean Footer
             HStack {
                 if snapshot.unclassifiedMinutes > 0 {
-                    Label("\(DurationFormatting.shortHoursMinutes(minutes: snapshot.unclassifiedMinutes)) unclassified", systemImage: "questionmark.square.dashed")
+                    Label("\(DurationFormatting.shortHoursMinutes(minutes: snapshot.unclassifiedMinutes)) other", systemImage: "square.grid.2x2.fill")
                         .font(.system(size: 10, weight: .medium).monospacedDigit())
                         .foregroundStyle(WidgetTheme.relaxNeutral)
                 }
@@ -339,14 +349,21 @@ struct LargeWidgetView: View {
                 Spacer()
 
                 HStack(spacing: 4) {
-                    Image(systemName: snapshot.isStale ? "clock.badge.exclamationmark" : "clock")
+                    Image(systemName: snapshot.showsStaleBadge ? "clock.badge.exclamationmark" : "clock")
                         .font(.system(size: 9))
-                    Text(snapshot.isStale ? "Stale • Updated \(DateFormatter.localizedString(from: snapshot.lastUpdatedAt ?? Date(), dateStyle: .none, timeStyle: .short))" : "Updated \(DateFormatter.localizedString(from: snapshot.lastUpdatedAt ?? Date(), dateStyle: .none, timeStyle: .short))")
+                    Text(updatedLabelText)
                         .font(.system(size: 10, weight: .regular).monospacedDigit())
                 }
                 .foregroundStyle(WidgetTheme.textSecondary)
             }
         }
         .padding(18)
+        .widgetURL(URL(string: "workrelax://overview"))
+    }
+
+    private var updatedLabelText: String {
+        guard let date = snapshot.lastUpdatedAt else { return "No data yet" }
+        let time = DateFormatter.localizedString(from: date, dateStyle: .none, timeStyle: .short)
+        return snapshot.showsStaleBadge ? "Stale • Updated \(time)" : "Updated \(time)"
     }
 }

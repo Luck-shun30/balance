@@ -107,12 +107,12 @@ public struct RatioHeroCard: View {
             }
 
         }
-        .neoBrutalCard(offsetColor: BrandTheme.shadowBlack, padding: 20, cornerRadius: 22)
+        .telemetryCard(padding: 20, cornerRadius: 18)
     }
 
     private var heroNumberText: some View {
         Text(report.ratioDisplay)
-            .font(BrandTheme.roundedMetricFont(size: 56, weight: .bold))
+            .font(BrandTheme.roundedMetricFont(size: 52, weight: .heavy))
             .foregroundStyle(report.unroundedRatio != nil ? BrandTheme.textPrimary : BrandTheme.textSecondary)
     }
 
@@ -120,31 +120,31 @@ public struct RatioHeroCard: View {
     private var ratioStatusPill: some View {
         if report.totalWorkMinutes == 0 && report.totalRelaxMinutes == 0 {
             Text("NO DATA")
-                .font(BrandTheme.captionFont(size: 10, weight: .bold))
+                .font(BrandTheme.telemetryFont(size: 10, weight: .bold))
                 .tracking(0.6)
                 .foregroundStyle(BrandTheme.textSecondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(Color.white))
-                .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.2))
+                .background(Capsule().fill(BrandTheme.raisedSurface))
+                .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
         } else if report.totalRelaxMinutes == 0 {
             Text("WORK ONLY")
-                .font(BrandTheme.captionFont(size: 10, weight: .bold))
+                .font(BrandTheme.telemetryFont(size: 10, weight: .bold))
                 .tracking(0.6)
                 .foregroundStyle(BrandTheme.workGreen)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(Color.white))
-                .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.2))
+                .background(Capsule().fill(BrandTheme.workGreen.opacity(0.12)))
+                .overlay(Capsule().strokeBorder(BrandTheme.workGreen.opacity(0.3), lineWidth: 0.5))
         } else {
             Text("WORK / RELAX")
-                .font(BrandTheme.captionFont(size: 10, weight: .bold))
+                .font(BrandTheme.telemetryFont(size: 10, weight: .bold))
                 .tracking(0.6)
-                .foregroundStyle(BrandTheme.textPrimary)
+                .foregroundStyle(BrandTheme.workGreen)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(Color.white))
-                .overlay(Capsule().strokeBorder(Color.black, lineWidth: 1.2))
+                .background(Capsule().fill(BrandTheme.workGreen.opacity(0.12)))
+                .overlay(Capsule().strokeBorder(BrandTheme.workGreen.opacity(0.3), lineWidth: 0.5))
         }
     }
 

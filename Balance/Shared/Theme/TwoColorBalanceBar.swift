@@ -1,6 +1,7 @@
 import SwiftUI
 
 public struct TwoColorBalanceBar: View {
+    @Environment(\.colorScheme) private var colorScheme
     public let workMinutes: Int
     public let relaxMinutes: Int
     public var showPercentageLabels: Bool
@@ -32,52 +33,49 @@ public struct TwoColorBalanceBar: View {
         VStack(alignment: .leading, spacing: 6) {
             GeometryReader { geo in
                 let fullWidth = max(1, geo.size.width)
-                let spacing: CGFloat = (workMinutes > 0 && relaxMinutes > 0) ? 4 : 0
+                let spacing: CGFloat = (workMinutes > 0 && relaxMinutes > 0) ? 3 : 0
                 let available = max(0, fullWidth - spacing)
                 let wWidth = total > 0 ? available * workFraction : fullWidth
 
                 HStack(spacing: spacing) {
                     if total == 0 {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        Capsule()
                             .fill(BrandTheme.divider)
-                            .frame(width: fullWidth, height: 12)
+                            .frame(width: fullWidth, height: 8)
                     } else {
                         if workMinutes > 0 {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            Capsule()
                                 .fill(BrandTheme.workGreen)
-                                .frame(width: max(8, wWidth), height: 12)
+                                .frame(width: max(6, wWidth), height: 8)
+                                .shadow(color: BrandTheme.workGreen.opacity(colorScheme == .dark ? 0.35 : 0.15), radius: 3)
                         }
                         if relaxMinutes > 0 {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            Capsule()
                                 .fill(BrandTheme.relaxNeutral)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .strokeBorder(BrandTheme.textPrimary.opacity(0.35), lineWidth: 1)
-                                )
-                                .frame(maxWidth: .infinity, minHeight: 12, maxHeight: 12)
+                                .frame(maxWidth: .infinity, minHeight: 8, maxHeight: 8)
                         }
                     }
                 }
             }
-            .frame(height: 10)
+            .frame(height: 8)
 
             if showPercentageLabels {
                 HStack {
                     HStack(spacing: 4) {
                         Image(systemName: "briefcase.fill")
-                            .font(.caption2)
+                            .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(BrandTheme.workGreen)
                         Text("Work \(workPercentageText)")
-                            .font(.caption2.weight(.medium).monospacedDigit())
-                            .foregroundStyle(BrandTheme.textSecondary)
+                            .font(BrandTheme.telemetryFont(size: 11, weight: .bold))
+                            .foregroundStyle(BrandTheme.workGreen)
                     }
                     Spacer()
                     HStack(spacing: 4) {
                         Text("Relax \(relaxPercentageText)")
-                            .font(.caption2.weight(.medium).monospacedDigit())
-                            .foregroundStyle(BrandTheme.textSecondary)
+                            .font(BrandTheme.telemetryFont(size: 11, weight: .bold))
+                            .foregroundStyle(BrandTheme.relaxNeutral)
                         Image(systemName: "cup.and.saucer.fill")
-                            .font(.caption2)
+                            .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(BrandTheme.relaxNeutral)
                     }
                 }

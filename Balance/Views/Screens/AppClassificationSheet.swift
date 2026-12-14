@@ -16,11 +16,11 @@ public struct AppClassificationSheet: View {
     @State private var selectedFilter: AppCategoryClass? = nil
     @State private var isMultiSelectMode: Bool = false
     @State private var selectedTokenIDs: Set<String> = []
-    @State private var showAddCustomAppSheet: Bool = false
-    @State private var newAppName: String = ""
-    @State private var newAppCategory: String = "Productivity"
-    @State private var newAppClass: AppCategoryClass = .work
-    @State private var showFamilyPicker: Bool = false
+    @State private var editingApp: HostEditableAppItem? = nil
+    #if canImport(FamilyControls) && os(iOS)
+    @State private var showWorkPicker: Bool = false
+    @State private var showRelaxPicker: Bool = false
+    #endif
 
     public init() {}
 
@@ -33,13 +33,67 @@ public struct AppClassificationSheet: View {
                 BrandTheme.canvasMidnight.ignoresSafeArea()
 
                 VStack(spacing: 0) {
+                    // Screen Time App Selection Bar (Opal / One Sec style)
+                    #if canImport(FamilyControls) && os(iOS)
+                    HStack(spacing: 10) {
+                        Button {
+                            HapticManager.selection()
+                            showWorkPicker = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus.circle.fill")
+                                    .foregroundStyle(BrandTheme.workGreen)
+                                Text("Work Apps (\(screenTimeService.workSelection.applicationTokens.count + screenTimeService.workSelection.categoryTokens.count + screenTimeService.workSelection.webDomainTokens.count))")
+                                    .font(BrandTheme.captionFont(size: 12, weight: .bold))
+                                    .foregroundStyle(BrandTheme.textPrimary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BrandTheme.surfaceGraphite))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(BrandTheme.workGreen.opacity(0.45), lineWidth: 1))
+                        }
+                        .familyActivityPicker(isPresented: $showWorkPicker, selection: $screenTimeService.workSelection)
+                        .onChange(of: screenTimeService.workSelection) { _, _ in
+                            screenTimeService.saveSelectionsAndSyncTokens(into: store)
+                            screenTimeService.startDailyMonitoring()
+                        }
+
+                        Button {
+                            HapticManager.selection()
+                            showRelaxPicker = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus.circle.fill")
+                                    .foregroundStyle(BrandTheme.alertRed)
+                                Text("Relax Apps (\(screenTimeService.relaxSelection.applicationTokens.count + screenTimeService.relaxSelection.categoryTokens.count + screenTimeService.relaxSelection.webDomainTokens.count))")
+                                    .font(BrandTheme.captionFont(size: 12, weight: .bold))
+                                    .foregroundStyle(BrandTheme.textPrimary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BrandTheme.surfaceGraphite))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(BrandTheme.alertRed.opacity(0.45), lineWidth: 1))
+                        }
+                        .familyActivityPicker(isPresented: $showRelaxPicker, selection: $screenTimeService.relaxSelection)
+                        .onChange(of: screenTimeService.relaxSelection) { _, _ in
+                            screenTimeService.saveSelectionsAndSyncTokens(into: store)
+                            screenTimeService.startDailyMonitoring()
+                        }
+                    }
+                    .padding(.horizontal, BrandTheme.screenGutter)
+                    .padding(.top, BrandTheme.spacingMD)
+                    #endif
+
+                    if isLiveReportMode {
+                        liveAppClassList
+                    } else {
                     // Filter Pills & Search
                     VStack(alignment: .leading, spacing: BrandTheme.spacingSM) {
                         // Search Field
                         HStack(spacing: 8) {
                             Image(systemName: "magnifyingglass")
                                 .foregroundStyle(BrandTheme.textSecondary)
-                            TextField("Search apps or categories…", text: $searchText)
+                            TextField("Search selected apps & sites…", text: $searchText)
                                 .textInputAutocapitalization(.never)
                                 .foregroundStyle(BrandTheme.textPrimary)
                             if !searchText.isEmpty {
@@ -61,21 +115,20 @@ public struct AppClassificationSheet: View {
                                 .strokeBorder(BrandTheme.divider, lineWidth: 1)
                         )
 
-                        // Filter Pills
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                filterChip(title: "All (\(store.classifications.count))", isSelected: selectedFilter == nil) {
-                                    selectedFilter = nil
-                                }
-                                ForEach(AppCategoryClass.allCases) { cls in
-                                    let count = store.classifications.filter { $0.classification == cls }.count
-                                    filterChip(
-                                        title: "\(cls.displayName) (\(count))",
-                                        symbol: cls.symbolName,
-                                        isSelected: selectedFilter == cls
-                                    ) {
-                                        selectedFilter = cls
-                                    }
+                        // Filter Pills — four equal chips, so every class stays on screen.
+                        HStack(spacing: 6) {
+                            filterChip(
+                                title: "All \(searchableApps.count)",
+                                isSelected: selectedFilter == nil
+                            ) {
+                                selectedFilter = nil
+                            }
+                            ForEach(filterOptions, id: \.self) { cls in
+                                filterChip(
+                                    title: "\(cls.displayName) \(searchableApps.filter { $0.classification == cls }.count)",
+                                    isSelected: selectedFilter == cls
+                                ) {
+                                    selectedFilter = cls
                                 }
                             }
                         }
@@ -90,29 +143,7 @@ public struct AppClassificationSheet: View {
 
                     // App List
                     ScrollView {
-                        VStack(spacing: BrandTheme.spacingSM) {
-                            #if canImport(FamilyControls) && os(iOS)
-                            if store.permissionState == .authorized {
-                                Button {
-                                    showFamilyPicker = true
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "plus.app.fill")
-                                            .foregroundStyle(BrandTheme.workGreen)
-                                        Text("Select Installed Apps via Screen Time Picker")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(BrandTheme.textPrimary)
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption)
-                                            .foregroundStyle(BrandTheme.textSecondary)
-                                    }
-                                    .graphiteCard(padding: 14)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            #endif
-
+                        LazyVStack(spacing: BrandTheme.spacingSM) {
                             ForEach(filteredApps) { item in
                                 appRow(item: item, recentMinutes: usageByToken[item.stableTokenID] ?? 0)
                             }
@@ -132,66 +163,93 @@ public struct AppClassificationSheet: View {
                         .padding(.horizontal, BrandTheme.screenGutter)
                         .padding(.bottom, 32)
                     }
+                    }
                 }
             }
-            .navigationTitle("App Classification")
+            .navigationTitle("App Classes")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $editingApp) { item in
+                HostAppNativeRoleSheet(item: item)
+                    .environmentObject(store)
+            }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(isMultiSelectMode ? "Done Selecting" : "Select Multiple") {
-                        isMultiSelectMode.toggle()
-                        if !isMultiSelectMode {
-                            selectedTokenIDs.removeAll()
+                if !isLiveReportMode {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(isMultiSelectMode ? "Cancel" : "Select") {
+                            isMultiSelectMode.toggle()
+                            if !isMultiSelectMode {
+                                selectedTokenIDs.removeAll()
+                            }
                         }
+                        .accessibilityLabel(isMultiSelectMode ? "Exit multi-select" : "Select multiple apps")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(BrandTheme.workGreen)
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(BrandTheme.workGreen)
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 12) {
-                        Button {
-                            showAddCustomAppSheet = true
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(BrandTheme.workGreen)
-                        }
-                        .accessibilityLabel("Add app entry")
-
-                        Button("Done") {
-                            dismiss()
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(BrandTheme.textPrimary)
+                    Button("Done") {
+                        dismiss()
                     }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(BrandTheme.textPrimary)
                 }
             }
-            .sheet(isPresented: $showAddCustomAppSheet) {
-                addCustomAppSheet
-            }
-            #if canImport(FamilyControls) && os(iOS)
-            .familyActivityPicker(
-                headerText: "Select Apps from iOS Screen Time",
-                footerText: "Opaque application tokens are stored locally on your device.",
-                isPresented: $showFamilyPicker,
-                selection: $screenTimeService.workSelection
-            )
-            .onChange(of: showFamilyPicker) { _, isPresented in
-                if !isPresented {
-                    screenTimeService.saveSelectionsAndSyncTokens(into: store)
-                }
-            }
-            #endif
+        }
+    }
+
+    private let filterOptions: [AppCategoryClass] = [.work, .relax, .unclassified]
+
+    /// On a real device the class list is rendered by the report extension, where the
+    /// real Screen Time app names live. The host list stays for sample / simulator mode.
+    private var isLiveReportMode: Bool {
+        #if canImport(FamilyControls) && os(iOS) && !targetEnvironment(simulator)
+        return DeviceActivityReportAvailability.isEnabled &&
+            screenTimeService.systemAuthorizationApproved &&
+            store.preferences.activeDataSource == .liveScreenTime
+        #else
+        return false
+        #endif
+    }
+
+    @ViewBuilder
+    private var liveAppClassList: some View {
+        #if canImport(FamilyControls) && os(iOS)
+        DeviceActivityReport(.appClasses, filter: liveAppClassListFilter)
+            .id("app-classes-\(store.hostConfigRevision)")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #else
+        EmptyView()
+        #endif
+    }
+
+    #if canImport(FamilyControls) && os(iOS)
+    private var liveAppClassListFilter: DeviceActivityFilter {
+        let calendar = Calendar.current
+        let end = Date()
+        let start = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: end)) ?? end
+        return DeviceActivityFilter(
+            segment: .daily(during: DateInterval(start: start, end: end)),
+            users: .all,
+            devices: .all
+        )
+    }
+    #endif
+
+    /// Every classification the user can act on, before the search and class filter.
+    private var searchableApps: [AppClassification] {
+        store.classifications.filter { item in
+            !item.stableTokenID.hasPrefix("token.app.") &&
+            !AppDataStore.legacyCategoryTokens.contains(item.stableTokenID) &&
+            !AppDataStore.legacyCategoryNames.contains(item.displayName)
         }
     }
 
     private var filteredApps: [AppClassification] {
-        store.classifications.filter { item in
+        let query = ClassificationSearch.normalize(searchText)
+        return searchableApps.filter { item in
             let matchesFilter = (selectedFilter == nil || item.classification == selectedFilter)
-            let matchesSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || item.displayName.localizedCaseInsensitiveContains(searchText)
-                || item.categoryName.localizedCaseInsensitiveContains(searchText)
+            let matchesSearch = query.isEmpty || ClassificationSearch.haystack(for: item).contains(query)
             return matchesFilter && matchesSearch
         }
     }
@@ -250,6 +308,37 @@ public struct AppClassificationSheet: View {
 
     private func appRow(item: AppClassification, recentMinutes: Int) -> some View {
         let isSelected = selectedTokenIDs.contains(item.stableTokenID)
+        let isWork = item.classification == .work
+        let isRelax = item.classification == .relax
+        let tagColor = isWork ? BrandTheme.workGreen : (isRelax ? BrandTheme.alertRed : BrandTheme.textSecondary)
+        let content = appRowContent(item: item, recentMinutes: recentMinutes, isSelected: isSelected, tagColor: tagColor)
+
+        if isMultiSelectMode {
+            return AnyView(content)
+        }
+
+        return AnyView(
+            Button {
+                HapticManager.selection()
+                editingApp = HostEditableAppItem(
+                    stableTokenID: item.stableTokenID,
+                    displayName: item.displayName,
+                    symbolName: item.symbolName,
+                    deviceBadge: item.deviceBadge,
+                    durationMinutes: recentMinutes,
+                    currentClass: item.classification
+                )
+            } label: {
+                content
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens class and split time settings.")
+        )
+    }
+
+    private func appRowContent(item: AppClassification, recentMinutes: Int, isSelected: Bool, tagColor: Color) -> some View {
+        let isWork = item.classification == .work
+        let isRelax = item.classification == .relax
 
         return HStack(spacing: 12) {
             if isMultiSelectMode {
@@ -267,16 +356,45 @@ public struct AppClassificationSheet: View {
                 .buttonStyle(.plain)
             }
 
-            appIconView(for: item)
+            VStack(alignment: .leading, spacing: 5) {
+                SystemTokenRowLabel(
+                    tokenID: item.stableTokenID,
+                    fallbackName: ClassificationSearch.friendlyName(item.displayName),
+                    fallbackSymbol: item.symbolName,
+                    tintColor: tagColor
+                )
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.displayName)
-                    .font(BrandTheme.displayFont(size: 15, weight: .bold))
-                    .foregroundStyle(BrandTheme.textPrimary)
                 HStack(spacing: 6) {
-                    Text(item.categoryName)
-                        .font(BrandTheme.captionFont(size: 11, weight: .regular))
-                        .foregroundStyle(BrandTheme.textSecondary)
+                    // Device Badge
+                    HStack(spacing: 3) {
+                        Image(systemName: item.deviceIcon)
+                            .font(.system(size: 8, weight: .semibold))
+                        Text(item.deviceBadge.uppercased())
+                            .font(BrandTheme.telemetryFont(size: 9, weight: .bold))
+                    }
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(BrandTheme.raisedSurface))
+                    .foregroundStyle(BrandTheme.textSecondary)
+
+                    // Color-Coded Classification Badge
+                    let tagText: String = {
+                        if item.isWebsite {
+                            return isWork ? "WORK SITE" : (isRelax ? "RELAX SITE" : "SITE")
+                        }
+                        if item.stableTokenID.contains(".cat.") {
+                            return isWork ? "WORK CATEGORY" : (isRelax ? "RELAX CATEGORY" : "CATEGORY")
+                        }
+                        return isWork ? "WORK APP" : (isRelax ? "RELAX APP" : "APP")
+                    }()
+
+                    Text(tagText)
+                        .font(BrandTheme.telemetryFont(size: 9, weight: .bold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(tagColor.opacity(0.16)))
+                        .foregroundStyle(tagColor)
+
                     if recentMinutes > 0 {
                         Text("• 30d: \(DurationFormatting.shortHoursMinutes(minutes: recentMinutes))")
                             .font(BrandTheme.captionFont(size: 11, weight: .semibold).monospacedDigit())
@@ -287,97 +405,51 @@ public struct AppClassificationSheet: View {
 
             Spacer()
 
-            // Class Segmented / Menu Selector
-            Menu {
-                ForEach(AppCategoryClass.allCases) { cls in
-                    Button {
-                        store.setClassification(for: item.stableTokenID, to: cls)
-                    } label: {
-                        Label(
-                            cls.displayName,
-                            systemImage: item.classification == cls ? "checkmark" : cls.symbolName
-                        )
-                    }
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: item.classification.symbolName)
-                        .font(.caption2.weight(.bold))
-                    Text(item.classification.displayName)
-                        .font(BrandTheme.captionFont(size: 12, weight: .bold))
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption2)
-                }
-                .foregroundStyle(BrandTheme.color(for: item.classification))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(BrandTheme.surfaceGraphite))
-                .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 1.5))
+            if let split = store.workSplitPercent(for: item.stableTokenID) {
+                Text("SPLIT \(Int(split.rounded()))% WORK")
+                    .font(BrandTheme.telemetryFont(size: 9, weight: .bold))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(tagColor.opacity(0.16)))
+                    .foregroundStyle(tagColor)
             }
-            .accessibilityLabel("\(item.displayName), classified as \(item.classification.displayName). Double tap to change class.")
-        }
-        .neoBrutalCard(
-            offsetColor: item.classification == .work ? BrandTheme.shadowMint : (item.classification == .relax ? BrandTheme.shadowPeach : BrandTheme.shadowBlack),
-            padding: 12,
-            cornerRadius: 16,
-            offsetX: 2.5,
-            offsetY: 2.5
-        )
-    }
 
-    @ViewBuilder
-    private func appIconView(for item: AppClassification) -> some View {
-        #if canImport(FamilyControls) && os(iOS)
-        if let token = screenTimeService.appTokensByStableID[item.stableTokenID] {
-            Label(token)
-                .labelStyle(.iconOnly)
-                .frame(width: 38, height: 38)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.black, lineWidth: 1.5)
-                )
-        } else {
-            fallbackAppIcon(for: item)
+            HStack(spacing: 5) {
+                Image(systemName: item.classification.symbolName)
+                    .font(.caption2.weight(.bold))
+                Text(item.classification.displayName)
+                    .font(BrandTheme.captionFont(size: 12, weight: .bold))
+                Image(systemName: "chevron.right")
+                    .font(.caption2)
+                    .foregroundStyle(BrandTheme.textSecondary)
+            }
+            .foregroundStyle(BrandTheme.color(for: item.classification))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(BrandTheme.surfaceGraphite))
+            .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
         }
-        #else
-        fallbackAppIcon(for: item)
-        #endif
-    }
-
-    private func fallbackAppIcon(for item: AppClassification) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(BrandTheme.color(for: item.classification).opacity(0.15))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.black, lineWidth: 1.5)
-                )
-            Image(systemName: item.symbolName)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(BrandTheme.color(for: item.classification))
-        }
-        .frame(width: 38, height: 38)
+        .telemetryCard(padding: 12, cornerRadius: 14)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(item.displayName), classified as \(item.classification.displayName). Double tap to change class or split time.")
     }
 
     private func filterChip(
         title: String,
-        symbol: String? = nil,
         isSelected: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.caption2)
-                }
                 Text(title)
-                    .font(.caption.weight(.semibold))
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .foregroundStyle(isSelected ? BrandTheme.midnightFixed : BrandTheme.textPrimary)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 6)
             .padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
             .background(
                 Capsule().fill(isSelected ? BrandTheme.workGreen : BrandTheme.surfaceGraphite)
             )
@@ -387,76 +459,49 @@ public struct AppClassificationSheet: View {
         }
         .buttonStyle(.plain)
     }
+}
 
-    private var addCustomAppSheet: some View {
-        NavigationStack {
-            ZStack {
-                BrandTheme.canvasMidnight.ignoresSafeArea()
-                VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("App or Category Name")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(BrandTheme.textSecondary)
-                        TextField("e.g. VS Code Remote, Kindle, Audible", text: $newAppName)
-                            .padding(12)
-                            .foregroundStyle(BrandTheme.textPrimary)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(BrandTheme.surfaceGraphite)
-                            )
-                    }
+/// Search and naming helpers for the class list.
+/// Bundle IDs and stored tokens are not readable names, so the search compares a
+/// normalized form of every field a person might type.
+enum ClassificationSearch {
+    static func normalize(_ text: String) -> String {
+        text.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Category Label")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(BrandTheme.textSecondary)
-                        TextField("e.g. Productivity, Reading", text: $newAppCategory)
-                            .padding(12)
-                            .foregroundStyle(BrandTheme.textPrimary)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(BrandTheme.surfaceGraphite)
-                            )
-                    }
+    /// "com.freebuff.desktop" becomes "Freebuff" so a bundle ID never shows as the title.
+    static func friendlyName(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "App" }
+        let looksLikeBundleID = trimmed.contains(".") && !trimmed.contains(" ")
+        let looksLikeToken = trimmed.hasPrefix("token.")
+        guard looksLikeBundleID || looksLikeToken else { return trimmed }
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Assigned Class")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(BrandTheme.textSecondary)
-                        Picker("Class", selection: $newAppClass) {
-                            ForEach(AppCategoryClass.allCases) { cls in
-                                Text(cls.displayName).tag(cls)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-
-                    Spacer()
-                }
-                .padding(BrandTheme.screenGutter)
-            }
-            .navigationTitle("Add App Entry")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        showAddCustomAppSheet = false
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        store.registerCustomOrDetectedApp(
-                            displayName: newAppName,
-                            categoryName: newAppCategory,
-                            classification: newAppClass
-                        )
-                        newAppName = ""
-                        showAddCustomAppSheet = false
-                    }
-                    .disabled(newAppName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
+        var parts = trimmed
+            .split(separator: ".")
+            .map(String.init)
+            .filter { !$0.isEmpty }
+        let dropped: Set<String> = ["com", "org", "net", "io", "co", "app", "apps", "token", "fc", "web", "cat", "mobile", "desktop", "iphone", "ipad", "mac"]
+        parts = parts.filter { !dropped.contains($0.lowercased()) }
+        guard let best = parts.max(by: { $0.count < $1.count }), best.count > 1 else {
+            return "App"
         }
-        .presentationDetents([.medium])
+        let spaced = best.replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+        return spaced
+            .split(separator: " ")
+            .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            .joined(separator: " ")
+    }
+
+    /// Everything a person may type for one app: name, category, and bundle ID parts.
+    static func haystack(for item: AppClassification) -> String {
+        let bundleParts = item.stableTokenID
+            .split(separator: ".")
+            .joined(separator: " ")
+        return normalize(
+            [item.displayName, friendlyName(item.displayName), item.categoryName, bundleParts]
+                .joined(separator: " ")
+        )
     }
 }

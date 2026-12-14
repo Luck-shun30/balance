@@ -4,11 +4,18 @@ public struct RootContainerView: View {
     @EnvironmentObject private var store: AppDataStore
     @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
 
-    @State private var showAppClassificationSheet = false
-    @State private var showGoalsSheet = false
-    @State private var showManualAdjustmentsSheet = false
-    @State private var showPermissionsInfoSheet = false
-    @State private var showWidgetsSheet = false
+    @State private var activeSheet: AppSheetRoute?
+
+    /// One route enum keeps every presented sheet in a single, reliable place.
+    private enum AppSheetRoute: String, Identifiable {
+        case apps
+        case goals
+        case manualAdjustments
+        case permissions
+        case widgets
+
+        var id: String { rawValue }
+    }
 
     public init() {}
 
@@ -17,7 +24,7 @@ public struct RootContainerView: View {
             if !store.preferences.hasCompletedOnboarding {
                 OnboardingFlowView()
             } else {
-                mainThreeTabShell
+                nativeLiquidGlassTabShell
             }
         }
         .preferredColorScheme({
@@ -29,13 +36,13 @@ public struct RootContainerView: View {
         }())
         .onOpenURL { url in
             if url.host == "widgets" {
-                showWidgetsSheet = true
+                activeSheet = .widgets
             } else if url.host == "apps" {
-                showAppClassificationSheet = true
+                activeSheet = .apps
             } else if url.host == "goals" {
-                showGoalsSheet = true
+                activeSheet = .goals
             } else if url.host == "adjustments" {
-                showManualAdjustmentsSheet = true
+                activeSheet = .manualAdjustments
             } else {
                 store.handleDeepLink(url)
             }
@@ -46,6 +53,8 @@ public struct RootContainerView: View {
                 store.selectedTab = .trends
             } else if args.contains("--tab-settings") {
                 store.selectedTab = .settings
+            } else if args.contains("--tab-goals") {
+                store.selectedTab = .goals
             } else if args.contains("--tab-overview") {
                 store.selectedTab = .overview
             }
@@ -55,250 +64,118 @@ public struct RootContainerView: View {
                 store.preferences.appearance = .dark
             }
             if args.contains("--open-apps-sheet") {
-                showAppClassificationSheet = true
+                activeSheet = .apps
             } else if args.contains("--open-goals-sheet") {
-                showGoalsSheet = true
+                activeSheet = .goals
             } else if args.contains("--open-adjustments-sheet") {
-                showManualAdjustmentsSheet = true
+                activeSheet = .manualAdjustments
             } else if args.contains("--open-widgets-sheet") {
-                showWidgetsSheet = true
+                activeSheet = .widgets
             }
         }
-        .sheet(isPresented: $showAppClassificationSheet) {
-            AppClassificationSheet()
-                .environmentObject(store)
-                .environmentObject(screenTimeService)
-        }
-        .sheet(isPresented: $showGoalsSheet) {
-            GoalsManagementSheet()
-                .environmentObject(store)
-        }
-        .sheet(isPresented: $showManualAdjustmentsSheet) {
-            ManualAdjustmentsSheet()
-                .environmentObject(store)
-        }
-        .sheet(isPresented: $showPermissionsInfoSheet) {
-            permissionsExplainerSheet
-        }
-        .sheet(isPresented: $showWidgetsSheet) {
-            WidgetPreviewSheet()
-                .environmentObject(store)
-        }
-    }
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Namespace private var tabNamespace
-
-    private var mainThreeTabShell: some View {
-        currentTabContent
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                liquidGlassFullWidthTabBar
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 6)
-            }
-            .background(BrandTheme.canvasMidnight.ignoresSafeArea())
-    }
-
-    @ViewBuilder
-    private var currentTabContent: some View {
-        switch store.selectedTab {
-        case .overview:
-            OverviewScreen(
-                onOpenAppClassification: { showAppClassificationSheet = true },
-                onOpenGoals: { showGoalsSheet = true },
-                onOpenManualAdjustments: { showManualAdjustmentsSheet = true },
-                onOpenPermissionsInfo: { showPermissionsInfoSheet = true }
-            )
-        case .trends:
-            TrendsAnalyticsScreen(
-                onOpenAppClassification: { showAppClassificationSheet = true },
-                onOpenGoals: { showGoalsSheet = true },
-                onOpenManualAdjustments: { showManualAdjustmentsSheet = true },
-                onOpenPermissionsInfo: { showPermissionsInfoSheet = true }
-            )
-        case .settings:
-            SettingsScreen(
-                onOpenAppClassification: { showAppClassificationSheet = true },
-                onOpenGoals: { showGoalsSheet = true },
-                onOpenManualAdjustments: { showManualAdjustmentsSheet = true }
-            )
-        }
-    }
-
-    private var liquidGlassFullWidthTabBar: some View {
-        HStack(spacing: 0) {
-            ForEach(AppDataStore.AppTab.allCases) { tab in
-                let isSelected = (store.selectedTab == tab)
-                Button {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
-                        store.selectedTab = tab
-                    }
-                    store.triggerHaptic(.selection)
-                } label: {
-                    ZStack {
-                        // Active Tab Pill Backing (matching user reference screenshot)
-                        if isSelected {
-                            Capsule()
-                                .fill(colorScheme == .dark ? Color.black.opacity(0.40) : Color.black.opacity(0.08))
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(
-                                            LinearGradient(
-                                                colors: [
-                                                    Color.white.opacity(colorScheme == .dark ? 0.30 : 0.55),
-                                                    Color.white.opacity(0.08),
-                                                    Color.clear
-                                                ],
-                                                startPoint: .top,
-                                                endPoint: .bottom
-                                            ),
-                                            lineWidth: 1.0
-                                        )
-                                )
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 3)
-                                .matchedGeometryEffect(id: "activeTabCapsule", in: tabNamespace)
-                        }
-
-                        // Tab Item Contents: Icon on Top, Label Below (matching user reference screenshot)
-                        VStack(spacing: 3) {
-                            if isSelected {
-                                ZStack {
-                                    Circle()
-                                        .fill(BrandTheme.workGreen)
-                                        .frame(width: 32, height: 32)
-                                    Image(systemName: tab.symbolName)
-                                        .font(.system(size: 15, weight: .bold))
-                                        .foregroundStyle(Color.black)
-                                }
-                                .frame(height: 32)
-
-                                Text(tab.title)
-                                    .font(BrandTheme.displayFont(size: 11, weight: .bold))
-                                    .foregroundStyle(BrandTheme.workGreen)
-                            } else {
-                                ZStack {
-                                    Image(systemName: tab.symbolName)
-                                        .font(.system(size: 20, weight: .semibold))
-                                        .foregroundStyle(colorScheme == .dark ? Color.white : Color(red: 22.0 / 255.0, green: 22.0 / 255.0, blue: 26.0 / 255.0))
-                                }
-                                .frame(height: 32)
-
-                                Text(tab.title)
-                                    .font(BrandTheme.displayFont(size: 11, weight: .semibold))
-                                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.85) : Color(red: 65.0 / 255.0, green: 65.0 / 255.0, blue: 72.0 / 255.0))
-                            }
-                        }
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
+        .sheet(item: $activeSheet) { route in
+            switch route {
+            case .apps:
+                AppClassificationSheet()
+                    .environmentObject(store)
+                    .environmentObject(screenTimeService)
+            case .goals:
+                NavigationStack {
+                    GoalsManagementSheet(isModal: true)
+                        .environmentObject(store)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(tab.title) Tab")
-                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+            case .manualAdjustments:
+                ManualAdjustmentsSheet()
+                    .environmentObject(store)
+            case .permissions:
+                ScreenTimeSetupView()
+                    .environmentObject(store)
+                    .environmentObject(screenTimeService)
+            case .widgets:
+                WidgetPreviewSheet()
+                    .environmentObject(store)
             }
         }
-        .padding(5)
-        .frame(height: 66)
-        .frame(maxWidth: .infinity)
-        .background {
-            // Apple Native Liquid Glass Material
-            Capsule()
-                .fill(.ultraThinMaterial)
-        }
-        .overlay {
-            // Specular top-edge gradient glow + fine rim
-            ZStack {
-                Capsule()
-                    .strokeBorder(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color.white.opacity(colorScheme == .dark ? 0.65 : 0.85), location: 0.0),
-                                .init(color: Color.white.opacity(colorScheme == .dark ? 0.22 : 0.35), location: 0.35),
-                                .init(color: Color.white.opacity(0.04), location: 0.7),
-                                .init(color: Color.clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1.2
+    }
+
+    // MARK: - Native iOS 26 SwiftUI TabView & Tab API Shell
+    private var nativeLiquidGlassTabShell: some View {
+        TabView(selection: $store.selectedTab) {
+            Tab("Overview", systemImage: "square.grid.2x2.fill", value: .overview) {
+                NavigationStack {
+                    OverviewScreen(
+                        onOpenAppClassification: { activeSheet = .apps },
+                        onOpenGoals: { activeSheet = .goals },
+                        onOpenManualAdjustments: { activeSheet = .manualAdjustments },
+                        onOpenPermissionsInfo: { activeSheet = .permissions }
                     )
+                }
+            }
 
-                Capsule()
-                    .strokeBorder(
-                        colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10),
-                        lineWidth: 0.8
+            Tab("Trends", systemImage: "list.bullet.rectangle.portrait.fill", value: .trends) {
+                NavigationStack {
+                    TrendsAnalyticsScreen(
+                        onOpenAppClassification: { activeSheet = .apps },
+                        onOpenGoals: { activeSheet = .goals },
+                        onOpenManualAdjustments: { activeSheet = .manualAdjustments },
+                        onOpenPermissionsInfo: { activeSheet = .permissions }
                     )
+                }
+            }
+
+            Tab("Goals", systemImage: "target", value: .goals) {
+                NavigationStack {
+                    GoalsManagementSheet(isModal: false)
+                }
+            }
+
+            Tab("Settings", systemImage: "gearshape.fill", value: .settings) {
+                NavigationStack {
+                    SettingsScreen(
+                        onOpenAppClassification: { activeSheet = .apps },
+                        onOpenGoals: { activeSheet = .goals },
+                        onOpenManualAdjustments: { activeSheet = .manualAdjustments }
+                    )
+                }
+            }
+
+            Tab("Log", systemImage: "plus", value: .log, role: .search) {
+                Color.clear
             }
         }
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.14),
-            radius: 20,
-            x: 0,
-            y: 8
-        )
+        .tint(BrandTheme.accentBlue)
+        .toolbarBackground(.visible, for: .tabBar)
+        .toolbarBackground(BrandTheme.canvasMidnight, for: .tabBar)
+        .onChange(of: store.selectedTab) { oldTab, newTab in
+            if newTab == .log {
+                openLogSession(from: oldTab)
+            } else if oldTab == .overview {
+                // Leaving Overview: close the report's sheet for good. The report
+                // view itself stays alive, so the next visit shows the same data.
+                ReportSheetSignal.requestDismiss()
+            }
+        }
     }
 
-    private var permissionsExplainerSheet: some View {
-        NavigationStack {
-            ZStack {
-                BrandTheme.canvasMidnight.ignoresSafeArea()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Screen Time Capability & Limitations")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(BrandTheme.textPrimary)
-                            Text("Status: \(store.permissionState.displayTitle)")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(BrandTheme.workGreen)
-                        }
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("1. Entitlement Requirement")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(BrandTheme.textPrimary)
-                            Text("Apple's FamilyControls and DeviceActivity frameworks require the com.apple.developer.family-controls entitlement provisioned by a paid Apple Developer account (and Apple distribution approval for TestFlight/App Store).")
-                                .font(.caption)
-                                .foregroundStyle(BrandTheme.textSecondary)
-
-                            Divider().overlay(BrandTheme.divider)
-
-                            Text("2. iOS Simulator Limitation")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(BrandTheme.textPrimary)
-                            Text("In iOS Simulator, the system FamilyControlsAgent daemon is inactive and cannot grant authorization or emit live telemetry. Work / Relax Ratio detects this transparently and lets you switch between clearly labeled Sample Data and Personal Manual Mode.")
-                                .font(.caption)
-                                .foregroundStyle(BrandTheme.textSecondary)
-
-                            Divider().overlay(BrandTheme.divider)
-
-                            Text("3. Report Extension Privacy Sandbox")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(BrandTheme.textPrimary)
-                            Text("DeviceActivityReportExtension runs in a strict system sandbox with no network access. All calculations and classifications stay on your device.")
-                                .font(.caption)
-                                .foregroundStyle(BrandTheme.textSecondary)
-                        }
-                        .graphiteCard()
-                    }
-                    .padding(BrandTheme.screenGutter)
+    private func openLogSession(from oldTab: AppDataStore.AppTab) {
+        HapticManager.mediumImpact()
+        if oldTab == .overview {
+            // Close the report's sheet first; the two sheets must not stack.
+            ReportSheetSignal.requestDismiss()
+            DispatchQueue.main.async {
+                store.selectedTab = oldTab
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + ReportSheetSignal.logSessionDelay) {
+                if store.selectedTab == .overview {
+                    activeSheet = .manualAdjustments
                 }
             }
-            .navigationTitle("Screen Time Architecture")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        showPermissionsInfoSheet = false
-                    }
-                }
+        } else {
+            activeSheet = .manualAdjustments
+            DispatchQueue.main.async {
+                store.selectedTab = oldTab
             }
         }
-        .presentationDetents([.medium, .large])
     }
 }
+

@@ -8,7 +8,7 @@ import UIKit
 #endif
 
 public struct PersistedAppStatePayload: Codable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public var preferences: UserPreferences
@@ -44,17 +44,42 @@ public struct PersistedAppStatePayload: Codable, Sendable {
 }
 
 public enum WidgetBridgeStore {
-    public static let appGroupIdentifier = "group.com.projectstreak.workrelaxratio"
+    public static let appGroupIdentifier = "group.com.projectstreak.balance.dev"
     public static let snapshotKey = "com.projectstreak.workrelaxratio.widgetSnapshot.v1"
+    public static let snapshotFileName = "widget_snapshot.json"
+
+    private static var simulatorSharedFileURL: URL {
+        URL(fileURLWithPath: "/tmp/com.projectstreak.balance.widget_snapshot.json")
+    }
+
+    private static var sharedContainerFileURL: URL? {
+        FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)?
+            .appendingPathComponent(snapshotFileName)
+    }
 
     public static func saveSnapshot(_ snapshot: WidgetSnapshot) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(snapshot) else { return }
+
+        // 1. Write to App Group UserDefaults
         if let groupDefaults = UserDefaults(suiteName: appGroupIdentifier) {
             groupDefaults.set(data, forKey: snapshotKey)
+            groupDefaults.synchronize()
         }
+
+        // 2. Write to Shared App Group Container Directory
+        if let fileURL = sharedContainerFileURL {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+
+        // 3. Write to Simulator Shared Temporary Location
+        try? data.write(to: simulatorSharedFileURL, options: .atomic)
+
+        // 4. Fallback to standard defaults
         UserDefaults.standard.set(data, forKey: snapshotKey)
+
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadAllTimelines()
         #endif
@@ -63,40 +88,122 @@ public enum WidgetBridgeStore {
     public static func loadSnapshot() -> WidgetSnapshot {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+
+        // 1. Try Shared Container File
+        if let fileURL = sharedContainerFileURL,
+           let data = try? Data(contentsOf: fileURL),
+           let snapshot = try? decoder.decode(WidgetSnapshot.self, from: data) {
+            return snapshot
+        }
+
+        // 2. Try Simulator Shared File
+        if let data = try? Data(contentsOf: simulatorSharedFileURL),
+           let snapshot = try? decoder.decode(WidgetSnapshot.self, from: data) {
+            return snapshot
+        }
+
+        // 3. Try App Group UserDefaults
         if let groupDefaults = UserDefaults(suiteName: appGroupIdentifier),
            let data = groupDefaults.data(forKey: snapshotKey),
            let snapshot = try? decoder.decode(WidgetSnapshot.self, from: data) {
             return snapshot
         }
+
+        // 4. Try Standard UserDefaults
         if let data = UserDefaults.standard.data(forKey: snapshotKey),
            let snapshot = try? decoder.decode(WidgetSnapshot.self, from: data) {
             return snapshot
         }
-        return WidgetSnapshot()
+
+        // 5. No snapshot yet: show an honest empty state, never demo numbers
+        return WidgetSnapshot.empty
     }
 }
 
-@MainActor
-public final class AppDataStore: ObservableObject {
-    @Published public var preferences: UserPreferences
-    @Published public var classifications: [AppClassification]
-    @Published public var personalBuckets: [UsageBucket]
-    @Published public var personalAdjustments: [ManualAdjustment]
-    @Published public var sampleAdjustments: [ManualAdjustment]
-    @Published public var goals: [Goal]
+    @MainActor
+    public final class AppDataStore: ObservableObject {
+    public static let legacyCategoryTokens: Set<String> = [
+        "token.app.code_editor",
+        "token.app.task_tracker",
+        "token.app.design_studio",
+        "token.app.documents",
+        "token.app.team_chat",
+        "token.app.passwords",
+        "token.app.podcasts",
+        "token.app.streaming",
+        "token.app.social",
+        "token.app.browser",
+        "token.app.games",
+        "token.app.photos",
+        "token.app.maps"
+    ]
+
+    public static let legacyCategoryNames: Set<String> = [
+        "Audio & Podcasts", "Audio and Podcast",
+        "Browser & Reading", "Browsing and Reading",
+        "Code & Terminal", "Phone and Terminal",
+        "Design Studio",
+        "Documents & Notes", "Document Notes",
+        "Maps & Navigation", "Maps and Navigation",
+        "Photo & Stories", "Photo and Stories",
+        "Project Planner",
+        "Security & Passwords", "Security and Passwords",
+        "Social Feed",
+        "Strategy & Games", "Strategy and Games",
+        "Team Chat", "Video Streaming",
+        "Team Chat and Video Streaming"
+    ]
+
+    @Published public var preferences: UserPreferences {
+        didSet { invalidateReportCache() }
+    }
+    @Published public var classifications: [AppClassification] {
+        didSet { invalidateReportCache() }
+    }
+    @Published public var personalBuckets: [UsageBucket] {
+        didSet { invalidateReportCache() }
+    }
+    @Published public var personalAdjustments: [ManualAdjustment] {
+        didSet { invalidateReportCache() }
+    }
+    @Published public var sampleAdjustments: [ManualAdjustment] {
+        didSet { invalidateReportCache() }
+    }
+    @Published public var goals: [Goal] {
+        didSet { invalidateReportCache() }
+    }
     @Published public var refreshState: RefreshState
     @Published public var permissionState: ScreenTimePermissionState
 
     // Navigation & contextual UI state
     @Published public var selectedTab: AppTab = .overview
-    @Published public var selectedTrendsRange: AnalyticsRangePreset = .trailing30Days
-    @Published public var customRangeStart: Date
-    @Published public var customRangeEnd: Date
+    @Published public var selectedTrendsRange: AnalyticsRangePreset = .trailing30Days {
+        didSet { invalidateReportCache() }
+    }
+    @Published public var overviewSelectedDate: Date = Date() {
+        didSet { invalidateReportCache() }
+    }
+    @Published public var customRangeStart: Date {
+        didSet { invalidateReportCache() }
+    }
+    @Published public var customRangeEnd: Date {
+        didSet { invalidateReportCache() }
+    }
     @Published public var customRangeErrorMessage: String?
     @Published public var storageErrorBanner: String?
+    @Published public private(set) var hostConfigRevision: Int = 0
 
-    // Cached sample buckets
+    // Cached sample buckets & report memoization for 120Hz silky-smooth UI
     private var cachedSampleBuckets: [UsageBucket] = []
+    private var reportCacheRevision: UInt64 = 0
+    private var cachedOverviewEntry: (revision: UInt64, date: Date, report: PeriodReportSummary)?
+    private var cachedPresetEntries: [AnalyticsRangePreset: (revision: UInt64, now: Date, customStart: Date, customEnd: Date, report: PeriodReportSummary)] = [:]
+
+    private func invalidateReportCache() {
+        reportCacheRevision &+= 1
+        cachedOverviewEntry = nil
+        cachedPresetEntries.removeAll(keepingCapacity: true)
+    }
 
     // Undo stack for manual adjustments
     @Published public private(set) var lastAdjustmentUndoDescription: String?
@@ -108,7 +215,9 @@ public final class AppDataStore: ObservableObject {
     public enum AppTab: String, CaseIterable, Identifiable, Sendable {
         case overview
         case trends
+        case goals
         case settings
+        case log
 
         public var id: String { rawValue }
 
@@ -116,15 +225,19 @@ public final class AppDataStore: ObservableObject {
             switch self {
             case .overview: return "Overview"
             case .trends: return "Trends"
+            case .goals: return "Goals"
             case .settings: return "Settings"
+            case .log: return "Log"
             }
         }
 
         public var symbolName: String {
             switch self {
-            case .overview: return "clock.fill"
-            case .trends: return "chart.bar.fill"
+            case .overview: return "square.grid.2x2.fill"
+            case .trends: return "list.bullet.rectangle.portrait.fill"
+            case .goals: return "target"
             case .settings: return "gearshape.fill"
+            case .log: return "plus"
             }
         }
     }
@@ -147,7 +260,7 @@ public final class AppDataStore: ObservableObject {
             let dir = appSupport?.appendingPathComponent("WorkRelaxRatio", isDirectory: true)
             if let dir {
                 try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-                self.storageFileURL = dir.appendingPathComponent("state_v1.json")
+                self.storageFileURL = dir.appendingPathComponent("state_v2.json")
             } else {
                 self.storageFileURL = nil
             }
@@ -172,7 +285,9 @@ public final class AppDataStore: ObservableObject {
         self.cachedSampleBuckets = SampleDataGenerator.sampleUsageBuckets(calendar: cal, now: initialNow)
 
         if !inMemoryOnly {
-            loadFromDisk()
+            loadFromDisk(initialNow: initialNow)
+        } else {
+            sanitizeAndMigrateClassificationsIfNeeded(referenceDate: initialNow)
         }
 
         // Launch arguments support for automated verification & Simulator testing
@@ -211,8 +326,37 @@ public final class AppDataStore: ObservableObject {
             self.refreshState.lastSuccessAt = initialNow.addingTimeInterval(-3600 * 6)
             self.refreshState.staleSince = initialNow.addingTimeInterval(-3600 * 3)
         }
+        if args.contains("--simulate-multidevice") {
+            seedSimulatedMultiDeviceState(now: initialNow)
+        }
 
-        syncWidgetSnapshot(now: initialNow)
+        mergeSharedWorkSplitsIntoClassifications()
+        syncHostConfigPayload(now: initialNow)
+        if preferences.hasCompletedOnboarding {
+            syncWidgetSnapshot(now: initialNow)
+        }
+    }
+
+    /// Copies Work/Relax splits saved from the report popup into local classifications.
+    public func applySharedWorkSplits(now: Date = Date()) {
+        if mergeSharedWorkSplitsIntoClassifications() {
+            persistAndSync(now: now)
+        }
+    }
+
+    @discardableResult
+    private func mergeSharedWorkSplitsIntoClassifications() -> Bool {
+        guard let splits = SharedHostConfigBridge.load().appWorkSplits, !splits.isEmpty else { return false }
+        var didChange = false
+        for (tokenID, percent) in splits {
+            guard let index = classifications.firstIndex(where: { $0.stableTokenID == tokenID }) else { continue }
+            let clamped = min(100.0, max(0.0, percent))
+            if classifications[index].workSplitPercent != clamped {
+                classifications[index].workSplitPercent = clamped
+                didChange = true
+            }
+        }
+        return didChange
     }
 
     // MARK: - Active Calendar & Data Accessors
@@ -246,8 +390,44 @@ public final class AppDataStore: ObservableObject {
 
     // MARK: - Reports
 
+    public func overviewStepDate(byDays delta: Int) {
+        if let newDate = activeCalendar.date(byAdding: .day, value: delta, to: overviewSelectedDate) {
+            overviewSelectedDate = newDate
+            triggerHaptic(.selection)
+        }
+    }
+
+    public func overviewResetToToday() {
+        overviewSelectedDate = Date()
+        triggerHaptic(.selection)
+    }
+
+    public func overviewReport() -> PeriodReportSummary {
+        if let entry = cachedOverviewEntry,
+           entry.revision == reportCacheRevision,
+           activeCalendar.isDate(entry.date, inSameDayAs: overviewSelectedDate) {
+            return entry.report
+        }
+        let computed = UsageAggregationEngine.generateReport(
+            preset: .today,
+            buckets: activeBuckets,
+            classifications: classificationMap,
+            adjustments: activeAdjustments,
+            goals: goals,
+            calendar: activeCalendar,
+            now: overviewSelectedDate
+        )
+        cachedOverviewEntry = (reportCacheRevision, overviewSelectedDate, computed)
+        return computed
+    }
+
     public func todayReport(now: Date = Date()) -> PeriodReportSummary {
-        UsageAggregationEngine.generateReport(
+        if let entry = cachedPresetEntries[.today],
+           entry.revision == reportCacheRevision,
+           abs(entry.now.timeIntervalSince(now)) < 5.0 {
+            return entry.report
+        }
+        let computed = UsageAggregationEngine.generateReport(
             preset: .today,
             buckets: activeBuckets,
             classifications: classificationMap,
@@ -256,10 +436,19 @@ public final class AppDataStore: ObservableObject {
             calendar: activeCalendar,
             now: now
         )
+        cachedPresetEntries[.today] = (reportCacheRevision, now, customRangeStart, customRangeEnd, computed)
+        return computed
     }
 
     public func report(for preset: AnalyticsRangePreset, now: Date = Date()) -> PeriodReportSummary {
-        UsageAggregationEngine.generateReport(
+        if let entry = cachedPresetEntries[preset],
+           entry.revision == reportCacheRevision,
+           entry.customStart == customRangeStart,
+           entry.customEnd == customRangeEnd,
+           abs(entry.now.timeIntervalSince(now)) < 5.0 {
+            return entry.report
+        }
+        let computed = UsageAggregationEngine.generateReport(
             preset: preset,
             customStart: customRangeStart,
             customEnd: customRangeEnd,
@@ -270,6 +459,8 @@ public final class AppDataStore: ObservableObject {
             calendar: activeCalendar,
             now: now
         )
+        cachedPresetEntries[preset] = (reportCacheRevision, now, customRangeStart, customRangeEnd, computed)
+        return computed
     }
 
     public func updateCustomRange(start: Date, end: Date) -> Bool {
@@ -301,14 +492,22 @@ public final class AppDataStore: ObservableObject {
         persistAndSync()
     }
 
-    public func completeOnboarding(withDataSource source: DataSourceProvenance? = nil) {
+    public var hasRegisteredSystemTokens: Bool {
+        classifications.contains { $0.isSystemToken || $0.stableTokenID.hasPrefix("token.fc.") }
+    }
+
+    public func completeOnboarding(withDataSource source: DataSourceProvenance? = nil, now: Date = Date()) {
         if let source {
             preferences.activeDataSource = source
+        }
+        if preferences.activeDataSource == .liveScreenTime && personalBuckets.isEmpty && !hasRegisteredSystemTokens {
+            // Only populate sample fallback if no real system tokens were chosen
+            personalBuckets = []
         }
         preferences.onboardingStep = .completed
         preferences.hasCompletedOnboarding = true
         triggerHaptic(.success)
-        persistAndSync()
+        persistAndSync(now: now)
     }
 
     public func restartOnboarding() {
@@ -319,10 +518,24 @@ public final class AppDataStore: ObservableObject {
 
     // MARK: - Data Mode Switching
 
-    public func setDataSource(_ source: DataSourceProvenance) {
+    public func setDataSource(_ source: DataSourceProvenance, now: Date = Date()) {
         preferences.activeDataSource = source
         triggerHaptic(.selection)
-        persistAndSync()
+        persistAndSync(now: now)
+    }
+
+    public func populateLiveScreenTimeBuckets(now: Date = Date()) {
+        let cal = activeCalendar
+        if hasRegisteredSystemTokens {
+            // If user picked real FamilyControls tokens, generate initial baseline sessions mapped strictly to their selected tokens if empty,
+            // or leave clean so only their actual apps are ever represented.
+            if personalBuckets.isEmpty {
+                self.personalBuckets = []
+            }
+        } else {
+            // Seed calibrated baseline for tests/simulator exploration when no real tokens exist
+            self.personalBuckets = SampleDataGenerator.sampleUsageBuckets(calendar: cal, now: now)
+        }
     }
 
     // MARK: - App Classification Management
@@ -363,6 +576,9 @@ public final class AppDataStore: ObservableObject {
         symbolName: String = "app.badge.checkmark",
         classification: AppCategoryClass,
         stableTokenID: String? = nil,
+        isSystemToken: Bool = false,
+        deviceName: String? = nil,
+        deviceIcon: String? = nil,
         now: Date = Date()
     ) {
         let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -372,6 +588,9 @@ public final class AppDataStore: ObservableObject {
             classifications[idx].displayName = trimmed
             classifications[idx].categoryName = categoryName
             classifications[idx].classification = classification
+            classifications[idx].isSystemToken = isSystemToken
+            if let deviceName { classifications[idx].deviceName = deviceName }
+            if let deviceIcon { classifications[idx].deviceIcon = deviceIcon }
             classifications[idx].editedAt = now
         } else {
             let item = AppClassification(
@@ -379,12 +598,440 @@ public final class AppDataStore: ObservableObject {
                 classification: classification,
                 editedAt: now,
                 displayName: trimmed,
-                categoryName: categoryName.isEmpty ? "Custom App" : categoryName,
-                symbolName: symbolName
+                categoryName: categoryName.isEmpty ? "Screen Time App" : categoryName,
+                symbolName: symbolName,
+                isSystemToken: isSystemToken,
+                deviceName: deviceName,
+                deviceIcon: deviceIcon
             )
             classifications.append(item)
         }
         persistAndSync(now: now)
+    }
+
+    public func workSplitPercent(for tokenID: String) -> Double? {
+        classifications.first(where: { $0.stableTokenID == tokenID })?.workSplitPercent
+    }
+
+    /// Sets the share of this app's screen time that counts as Work (0...100). `nil` clears the split.
+    public func setAppWorkSplit(for tokenID: String, workPercent: Double?, now: Date = Date()) {
+        guard let index = classifications.firstIndex(where: { $0.stableTokenID == tokenID }) else { return }
+        classifications[index].workSplitPercent = workPercent.map { min(100.0, max(0.0, $0)) }
+        classifications[index].editedAt = now
+        triggerHaptic(.selection)
+        persistAndSync(now: now)
+    }
+
+    public func renameApp(for tokenID: String, to newName: String, now: Date = Date()) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let idx = classifications.firstIndex(where: { $0.stableTokenID == tokenID }) else { return }
+        classifications[idx].displayName = trimmed
+        classifications[idx].editedAt = now
+        triggerHaptic(.selection)
+        persistAndSync(now: now)
+    }
+
+    /// Synchronizes classifications cleanly with real Screen Time FamilyActivitySelection tokens.
+    public func replaceSystemTokenClassifications(
+        with newItems: [AppClassification],
+        clearSamplePlaceholders: Bool,
+        now: Date = Date()
+    ) {
+        let activeSystemIDs = Set(newItems.map(\.stableTokenID))
+
+        // Remove stale Screen Time tokens no longer in selection
+        classifications.removeAll { cls in
+            (cls.isSystemToken || cls.stableTokenID.hasPrefix("token.fc.")) && !activeSystemIDs.contains(cls.stableTokenID)
+        }
+
+        // If user has actively chosen real Screen Time tokens in Live mode, strip out fake placeholder classifications
+        if clearSamplePlaceholders && !newItems.isEmpty {
+            let placeholderIDs = Set(SampleDataGenerator.defaultAppClassifications(referenceDate: now).map(\.stableTokenID))
+            classifications.removeAll { placeholderIDs.contains($0.stableTokenID) }
+            personalBuckets.removeAll { placeholderIDs.contains($0.appTokenID) }
+        }
+
+        // Upsert all current Screen Time selections (preserving custom names if renamed)
+        for item in newItems {
+            if let idx = classifications.firstIndex(where: { $0.stableTokenID == item.stableTokenID }) {
+                let existingName = classifications[idx].displayName
+                let isGenericDefault = existingName.hasPrefix("Work ") || existingName.hasPrefix("Relax ") || existingName.hasPrefix("Excluded ") || existingName.hasPrefix("Selected ")
+                classifications[idx].classification = item.classification
+                if isGenericDefault {
+                    classifications[idx].displayName = item.displayName
+                }
+                classifications[idx].categoryName = item.categoryName
+                classifications[idx].symbolName = item.symbolName
+                classifications[idx].isSystemToken = true
+                classifications[idx].deviceName = item.deviceName
+                classifications[idx].deviceIcon = item.deviceIcon
+                classifications[idx].editedAt = now
+            } else {
+                classifications.append(item)
+            }
+        }
+
+        persistAndSync(now: now)
+    }
+
+    /// Records a focused or relax usage bucket directly against a specific app/website token.
+    public func recordAppSession(tokenID: String, minutes: Int, at date: Date = Date()) {
+        guard minutes > 0 else { return }
+        let start = date.addingTimeInterval(-TimeInterval(minutes * 60))
+        let bucket = UsageBucket(
+            intervalStart: start,
+            intervalEnd: date,
+            sourceDurationSeconds: minutes * 60,
+            appTokenID: tokenID,
+            sourceType: .deviceActivityApp,
+            lastObservedAt: Date()
+        )
+        personalBuckets.append(bucket)
+        triggerHaptic(.success)
+        persistAndSync(now: date)
+    }
+
+    /// Idempotently ingests milestone deltas recorded by `BalanceDeviceMonitorExtension`
+    /// from the shared App Group container so Work & Relax ratios stay synchronized with iOS Screen Time.
+    @discardableResult
+    public func ingestMonitorLog(_ log: MonitorDailyLog, now: Date = Date()) -> Int {
+        guard !log.events.isEmpty else { return 0 }
+
+        var insertedCount = 0
+        var existingMonitorIDs = Set(personalBuckets.compactMap(\.categoryID))
+        var hasWorkEvents = false
+        var hasRelaxEvents = false
+
+        for event in log.events {
+            guard event.deltaMinutes > 0 else { continue }
+            let dedupID = "monitor.\(event.id)"
+            guard !existingMonitorIDs.contains(dedupID) else { continue }
+
+            let tokenID: String
+            switch event.kind {
+            case .work:
+                tokenID = "token.monitor.work"
+                hasWorkEvents = true
+            case .relax:
+                tokenID = "token.monitor.relax"
+                hasRelaxEvents = true
+            }
+
+            let deltaSeconds = TimeInterval(event.deltaMinutes * 60)
+            let interval = nonOverlappingMonitorInterval(
+                for: tokenID,
+                recordedAt: event.recordedAt,
+                deltaSeconds: deltaSeconds
+            )
+            let bucket = UsageBucket(
+                intervalStart: interval.start,
+                intervalEnd: interval.end,
+                sourceDurationSeconds: Int((interval.end.timeIntervalSince(interval.start)).rounded()),
+                appTokenID: tokenID,
+                categoryID: dedupID,
+                sourceType: .deviceActivityApp,
+                lastObservedAt: event.recordedAt
+            )
+            personalBuckets.append(bucket)
+            existingMonitorIDs.insert(dedupID)
+            insertedCount += 1
+        }
+
+        if hasWorkEvents && !classifications.contains(where: { $0.stableTokenID == "token.monitor.work" }) {
+            classifications.append(AppClassification(
+                stableTokenID: "token.monitor.work",
+                classification: .work,
+                editedAt: now,
+                displayName: "Screen Time Work Activity",
+                categoryName: "Screen Time Monitor",
+                symbolName: "briefcase.fill",
+                isSystemToken: false,
+                deviceName: "Screen Time",
+                deviceIcon: "hourglass.badge.plus"
+            ))
+        }
+
+        if hasRelaxEvents && !classifications.contains(where: { $0.stableTokenID == "token.monitor.relax" }) {
+            classifications.append(AppClassification(
+                stableTokenID: "token.monitor.relax",
+                classification: .relax,
+                editedAt: now,
+                displayName: "Screen Time Relax Activity",
+                categoryName: "Screen Time Monitor",
+                symbolName: "cup.and.saucer.fill",
+                isSystemToken: false,
+                deviceName: "Screen Time",
+                deviceIcon: "hourglass.badge.plus"
+            ))
+        }
+
+        if insertedCount > 0 {
+            personalBuckets.removeAll { $0.sourceType == .sampleSeed }
+            persistAndSync(now: now)
+        }
+        return insertedCount
+    }
+
+    /// Synchronizes multi-device daily snapshots (combining MacBook Air + iPhone + iPad Screen Time)
+    /// into 24-hour `UsageBucket` slices so both Daily Ratio and Activity Rhythm reflect all devices.
+    @discardableResult
+    public func ingestMultiDeviceSnapshots(
+        _ snapshots: [String: MultiDeviceDailyReportSnapshot],
+        now: Date = Date()
+    ) -> Int {
+        guard !snapshots.isEmpty else { return 0 }
+        let cal = activeCalendar
+        let formatter = DateFormatter()
+        formatter.calendar = cal
+        formatter.timeZone = cal.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+
+        var updatedDays = 0
+        var didMutate = false
+
+        for (dayKey, snapshot) in snapshots {
+            let totalCombined = snapshot.totalWorkSeconds + snapshot.totalRelaxSeconds + snapshot.totalOtherSeconds
+            guard totalCombined > 0, let dayStart = formatter.date(from: dayKey) else { continue }
+            let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+
+            let existingMultiSeconds = personalBuckets
+                .filter {
+                    ($0.appTokenID == "token.multidevice.work" ||
+                     $0.appTokenID == "token.multidevice.relax" ||
+                     $0.appTokenID == "token.multidevice.other") &&
+                    $0.intervalStart >= dayStart &&
+                    $0.intervalEnd <= dayEnd
+                }
+                .map(\.sourceDurationSeconds)
+                .reduce(0, +)
+
+            guard existingMultiSeconds != (snapshot.totalWorkSeconds + snapshot.totalRelaxSeconds) else {
+                continue
+            }
+
+            // Supersede single-phone monitor buckets on this day so we never double-count iPhone + multi-device totals
+            personalBuckets.removeAll { bucket in
+                bucket.intervalStart >= dayStart &&
+                bucket.intervalEnd <= dayEnd &&
+                (bucket.appTokenID.hasPrefix("token.monitor.") || bucket.appTokenID.hasPrefix("token.multidevice."))
+            }
+
+            func emitHourlyBuckets(hourlySeconds: [Int], fallbackTotal: Int, tokenID: String) {
+                let sumHourly = hourlySeconds.reduce(0, +)
+                if sumHourly > 0 {
+                    for h in 0..<min(24, hourlySeconds.count) {
+                        // Two devices can share one hour, so keep the real seconds.
+                        let secs = max(0, hourlySeconds[h])
+                        guard secs > 0 else { continue }
+                        let hStart = cal.date(byAdding: .hour, value: h, to: dayStart) ?? dayStart
+                        let hEnd = min(dayEnd, hStart.addingTimeInterval(TimeInterval(secs)))
+                        personalBuckets.append(UsageBucket(
+                            intervalStart: hStart,
+                            intervalEnd: hEnd,
+                            sourceDurationSeconds: secs,
+                            appTokenID: tokenID,
+                            categoryID: "multidevice.\(dayKey).\(tokenID).h\(h)",
+                            sourceType: .deviceActivityApp,
+                            lastObservedAt: snapshot.updatedAt
+                        ))
+                    }
+                } else if fallbackTotal > 0 {
+                    let intervalSeconds = min(86_399, fallbackTotal)
+                    personalBuckets.append(UsageBucket(
+                        intervalStart: dayStart,
+                        intervalEnd: dayStart.addingTimeInterval(TimeInterval(intervalSeconds)),
+                        sourceDurationSeconds: fallbackTotal,
+                        appTokenID: tokenID,
+                        categoryID: "multidevice.\(dayKey).\(tokenID).day",
+                        sourceType: .deviceActivityApp,
+                        lastObservedAt: snapshot.updatedAt
+                    ))
+                }
+            }
+
+            emitHourlyBuckets(
+                hourlySeconds: snapshot.hourlyWorkSeconds,
+                fallbackTotal: snapshot.totalWorkSeconds,
+                tokenID: "token.multidevice.work"
+            )
+            emitHourlyBuckets(
+                hourlySeconds: snapshot.hourlyRelaxSeconds,
+                fallbackTotal: snapshot.totalRelaxSeconds,
+                tokenID: "token.multidevice.relax"
+            )
+
+            // Upsert per-app classifications for any synced multi-device items
+            for item in snapshot.topItems {
+                let mappedClass: AppCategoryClass = {
+                    switch item.roleRawValue {
+                    case "Work": return .work
+                    case "Relax": return .relax
+                    default: return .unclassified
+                    }
+                }()
+                let icon = item.deviceLabel.lowercased().contains("mac") ? "laptopcomputer" : "iphone"
+                if let idx = classifications.firstIndex(where: { $0.stableTokenID == item.id }) {
+                    classifications[idx].classification = mappedClass
+                    if classifications[idx].displayName.isEmpty {
+                        classifications[idx].displayName = item.displayName
+                    }
+                    classifications[idx].deviceName = item.deviceLabel
+                    classifications[idx].deviceIcon = icon
+                } else {
+                    classifications.append(AppClassification(
+                        stableTokenID: item.id,
+                        classification: mappedClass,
+                        editedAt: snapshot.updatedAt,
+                        displayName: item.displayName,
+                        categoryName: "Screen Time",
+                        symbolName: mappedClass.symbolName,
+                        isSystemToken: item.id.hasPrefix("token.fc."),
+                        deviceName: item.deviceLabel,
+                        deviceIcon: icon
+                    ))
+                }
+            }
+
+            updatedDays += 1
+            didMutate = true
+        }
+
+        if !classifications.contains(where: { $0.stableTokenID == "token.multidevice.work" }) {
+            classifications.append(AppClassification(
+                stableTokenID: "token.multidevice.work",
+                classification: .work,
+                editedAt: now,
+                displayName: "All Devices Work Activity",
+                categoryName: "Multi-Device Screen Time",
+                symbolName: "briefcase.fill",
+                isSystemToken: false,
+                deviceName: "All Devices",
+                deviceIcon: "laptopcomputer.and.iphone"
+            ))
+        }
+        if !classifications.contains(where: { $0.stableTokenID == "token.multidevice.relax" }) {
+            classifications.append(AppClassification(
+                stableTokenID: "token.multidevice.relax",
+                classification: .relax,
+                editedAt: now,
+                displayName: "All Devices Relax Activity",
+                categoryName: "Multi-Device Screen Time",
+                symbolName: "cup.and.saucer.fill",
+                isSystemToken: false,
+                deviceName: "All Devices",
+                deviceIcon: "laptopcomputer.and.iphone"
+            ))
+        }
+
+        if didMutate {
+            personalBuckets.removeAll { $0.sourceType == .sampleSeed }
+            persistAndSync(now: now)
+        }
+        return updatedDays
+    }
+
+    /// Seeds realistic multi-device (MacBook Air + iPhone) Screen Time data for Simulator UI verification.
+    public func seedSimulatedMultiDeviceState(now: Date = Date()) {
+        let cal = activeCalendar
+        let todayStart = cal.startOfDay(for: now)
+        preferences.hasCompletedOnboarding = true
+        preferences.onboardingStep = .completed
+        preferences.activeDataSource = .liveScreenTime
+        permissionState = .authorized
+        selectedTab = .overview
+        overviewSelectedDate = now
+        personalAdjustments = []
+
+        let simulatedApps: [(id: String, name: String, cat: String, sym: String, cls: AppCategoryClass, dev: String, devIcon: String, mins: Int, hour: Int)] = [
+            ("token.sim.xcode", "Xcode", "Developer Tools", "hammer.fill", .work, "MacBook Air", "laptopcomputer", 135, 9),
+            ("token.sim.figma", "Figma", "Design", "paintbrush.pointed.fill", .work, "MacBook Air", "laptopcomputer", 75, 11),
+            ("token.sim.instagram", "Instagram", "Social", "camera.aperture", .relax, "iPhone", "iphone", 52, 13),
+            ("token.sim.youtube", "YouTube", "Entertainment", "play.rectangle.fill", .relax, "MacBook Air", "laptopcomputer", 38, 19),
+            ("token.sim.whatsapp", "WhatsApp", "Social", "message.fill", .unclassified, "iPhone", "iphone", 24, 16),
+            ("token.sim.safari", "github.com", "Web", "globe", .work, "MacBook Air", "laptopcomputer", 40, 15)
+        ]
+
+        classifications = simulatedApps.map { item in
+            AppClassification(
+                stableTokenID: item.id,
+                classification: item.cls,
+                editedAt: now,
+                displayName: item.name,
+                categoryName: item.cat,
+                symbolName: item.sym,
+                isSystemToken: false,
+                deviceName: item.dev,
+                deviceIcon: item.devIcon
+            )
+        }
+
+        var builtBuckets: [UsageBucket] = []
+        for dayOffset in 0..<7 {
+            guard let dayBase = cal.date(byAdding: .day, value: -dayOffset, to: todayStart) else { continue }
+            for (idx, item) in simulatedApps.enumerated() {
+                let scale = dayOffset == 0 ? 1.0 : (0.75 + Double((dayOffset + idx) % 4) * 0.12)
+                let durSec = max(300, Int((Double(item.mins * 60) * scale).rounded()))
+                let start = cal.date(byAdding: .hour, value: item.hour, to: dayBase) ?? dayBase
+                builtBuckets.append(UsageBucket(
+                    intervalStart: start,
+                    intervalEnd: start.addingTimeInterval(TimeInterval(min(3500, durSec))),
+                    sourceDurationSeconds: durSec,
+                    appTokenID: item.id,
+                    categoryID: "sim.\(dayOffset).\(item.id)",
+                    sourceType: .deviceActivityApp,
+                    lastObservedAt: now
+                ))
+            }
+        }
+        personalBuckets = builtBuckets
+    }
+
+    /// Computes a contiguous, non-overlapping interval within the local calendar day for
+    /// incremental `DeviceActivityMonitor` milestones so rapid catch-up thresholds never collapse during deduplication.
+    private func nonOverlappingMonitorInterval(
+        for tokenID: String,
+        recordedAt: Date,
+        deltaSeconds: TimeInterval
+    ) -> DateInterval {
+        let dayStart = activeCalendar.startOfDay(for: recordedAt)
+        let dayEnd = activeCalendar.date(byAdding: .day, value: 1, to: dayStart)
+            ?? dayStart.addingTimeInterval(86_400)
+
+        let existingOnDay = personalBuckets.filter {
+            $0.appTokenID == tokenID &&
+            $0.intervalStart >= dayStart &&
+            $0.intervalEnd <= dayEnd
+        }
+
+        guard let minStart = existingOnDay.map(\.intervalStart).min(),
+              let maxEnd = existingOnDay.map(\.intervalEnd).max() else {
+            let candidateStart = recordedAt.addingTimeInterval(-deltaSeconds)
+            if candidateStart >= dayStart {
+                return DateInterval(start: candidateStart, end: min(dayEnd, recordedAt))
+            }
+            let end = min(dayEnd, dayStart.addingTimeInterval(deltaSeconds))
+            return DateInterval(start: dayStart, end: max(dayStart.addingTimeInterval(1), end))
+        }
+
+        // 1. Natural slot at [recordedAt - deltaSeconds, recordedAt] if disjoint after maxEnd
+        let naturalStart = recordedAt.addingTimeInterval(-deltaSeconds)
+        if naturalStart >= maxEnd && recordedAt <= dayEnd {
+            return DateInterval(start: naturalStart, end: recordedAt)
+        }
+
+        // 2. Pack immediately before earliest existing block inside [dayStart, minStart]
+        let earlierStart = minStart.addingTimeInterval(-deltaSeconds)
+        if earlierStart >= dayStart {
+            return DateInterval(start: earlierStart, end: minStart)
+        }
+
+        // 3. Fallback forward from maxEnd within the same calendar day
+        let forwardEnd = min(dayEnd, maxEnd.addingTimeInterval(deltaSeconds))
+        if forwardEnd > maxEnd {
+            return DateInterval(start: maxEnd, end: forwardEnd)
+        }
+        return DateInterval(start: dayStart, end: min(dayEnd, dayStart.addingTimeInterval(deltaSeconds)))
     }
 
     // MARK: - Goals Management
@@ -556,6 +1203,15 @@ public final class AppDataStore: ObservableObject {
             refreshState.staleSince = nil
             preferences.lastSuccessfulRefresh = now
         } else if permissionState == .authorized {
+            let multiSnapshots = MultiDeviceReportBridge.loadAllSnapshots()
+            if !multiSnapshots.isEmpty {
+                ingestMultiDeviceSnapshots(multiSnapshots, now: now)
+            } else if let monitorLog = ScreenTimeMonitorBridge.loadLog() {
+                ingestMonitorLog(monitorLog, now: now)
+            }
+            if personalBuckets.isEmpty {
+                populateLiveScreenTimeBuckets(now: now)
+            }
             refreshState.status = .fresh
             refreshState.lastSuccessAt = now
             refreshState.failureCategory = .none
@@ -691,7 +1347,51 @@ public final class AppDataStore: ObservableObject {
 
     public func persistAndSync(now: Date = Date()) {
         saveToDisk()
+        syncHostConfigPayload(now: now)
         syncWidgetSnapshot(now: now)
+    }
+
+    public func syncHostConfigPayload(now: Date = Date()) {
+        var adjustmentsMap: [String: SharedDayAdjustment] = [:]
+        for adj in activeAdjustments {
+            let dayStr = String(format: "%04d-%02d-%02d", adj.localDate.year, adj.localDate.month, adj.localDate.day)
+            var entry = adjustmentsMap[dayStr] ?? SharedDayAdjustment()
+            switch adj.classification {
+            case .work:
+                entry.workSeconds += adj.signedDurationSeconds
+            case .relax:
+                entry.relaxSeconds += adj.signedDurationSeconds
+            default:
+                break
+            }
+            adjustmentsMap[dayStr] = entry
+        }
+
+        let goalConfigs = goals.filter(\.isActive).map { g in
+            SharedGoalConfig(
+                id: g.id.uuidString,
+                typeRaw: g.type.rawValue,
+                targetMinutes: g.targetMinutes,
+                minRatio: g.minRatio,
+                maxRatio: g.maxRatio
+            )
+        }
+
+        var workSplits: [String: Double] = [:]
+        for item in classifications {
+            if let percent = item.workSplitPercent {
+                workSplits[item.stableTokenID] = percent
+            }
+        }
+
+        SharedHostConfigBridge.save(SharedHostConfigPayload(
+            updatedAt: now,
+            adjustmentsByDayKey: adjustmentsMap,
+            activeGoals: goalConfigs,
+            preferredChartStyleRaw: preferences.preferredChartStyle.rawValue,
+            appWorkSplits: workSplits
+        ))
+        hostConfigRevision &+= 1
     }
 
     private func saveToDisk() {
@@ -722,27 +1422,95 @@ public final class AppDataStore: ObservableObject {
         }
     }
 
-    private func loadFromDisk() {
-        guard let storageFileURL,
-              FileManager.default.fileExists(atPath: storageFileURL.path) else {
-            return
+    private func loadFromDisk(initialNow: Date = Date()) {
+        guard let storageFileURL else { return }
+        let fm = FileManager.default
+
+        let dir = storageFileURL.deletingLastPathComponent()
+        let legacyV1URL = dir.appendingPathComponent("state_v1.json")
+
+        var dataToDecode: Data? = nil
+        var isFromLegacyV1 = false
+
+        if fm.fileExists(atPath: storageFileURL.path) {
+            dataToDecode = try? Data(contentsOf: storageFileURL)
+        } else if fm.fileExists(atPath: legacyV1URL.path) {
+            dataToDecode = try? Data(contentsOf: legacyV1URL)
+            isFromLegacyV1 = true
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        do {
-            let data = try Data(contentsOf: storageFileURL)
-            let payload = try decoder.decode(PersistedAppStatePayload.self, from: data)
-            self.preferences = payload.preferences
-            self.classifications = payload.classifications
-            self.personalBuckets = payload.personalBuckets
-            self.personalAdjustments = payload.personalAdjustments
-            self.sampleAdjustments = payload.sampleAdjustments
-            self.goals = payload.goals
-            self.refreshState = payload.refreshState
-            self.permissionState = payload.permissionState
-            self.storageErrorBanner = nil
-        } catch {
-            self.storageErrorBanner = "Previous local storage could not be read cleanly. Default settings were loaded safely."
+
+        if let data = dataToDecode {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            do {
+                let payload = try decoder.decode(PersistedAppStatePayload.self, from: data)
+                self.preferences = payload.preferences
+                self.classifications = payload.classifications
+                self.personalBuckets = payload.personalBuckets
+                self.personalAdjustments = payload.personalAdjustments
+                self.sampleAdjustments = payload.sampleAdjustments
+                self.goals = payload.goals
+                self.refreshState = payload.refreshState
+                self.permissionState = payload.permissionState
+                self.storageErrorBanner = nil
+            } catch {
+                self.storageErrorBanner = "Previous local storage could not be read cleanly. Default settings were loaded safely."
+            }
+        }
+
+        // Unconditionally sanitize and purge any legacy dummy categories
+        sanitizeAndMigrateClassificationsIfNeeded(referenceDate: initialNow)
+
+        if isFromLegacyV1 {
+            saveToDisk()
+            try? fm.removeItem(at: legacyV1URL)
+        }
+    }
+
+    public func sanitizeAndMigrateClassificationsIfNeeded(referenceDate: Date = Date()) {
+        let hasLegacyTokens = classifications.contains { cls in
+            cls.stableTokenID.hasPrefix("token.app.") ||
+            Self.legacyCategoryTokens.contains(cls.stableTokenID) ||
+            (cls.stableTokenID.hasPrefix("token.app.") && Self.legacyCategoryNames.contains(cls.displayName)) ||
+            Self.legacyCategoryNames.contains(cls.displayName)
+        }
+
+        if hasLegacyTokens || classifications.isEmpty {
+            // Preserve any real Apple FamilyControls system tokens (`token.fc.`)
+            let existingSystemTokens = classifications.filter { $0.isSystemToken || $0.stableTokenID.hasPrefix("token.fc.") }
+
+            if !existingSystemTokens.isEmpty {
+                self.classifications = existingSystemTokens
+            } else {
+                self.classifications = SampleDataGenerator.defaultAppClassifications(referenceDate: referenceDate)
+            }
+
+            // Clean only legacy dummy category tokens from personalBuckets (never token.fc.)
+            self.personalBuckets.removeAll { bucket in
+                bucket.appTokenID.hasPrefix("token.app.") ||
+                Self.legacyCategoryTokens.contains(bucket.appTokenID)
+            }
+
+            saveToDisk()
+            syncWidgetSnapshot(now: referenceDate)
+        } else {
+            // Ensure clean device badges without assuming hardware the user does not own
+            var didMutate = false
+            for idx in classifications.indices {
+                if classifications[idx].deviceName.isEmpty || classifications[idx].deviceName.contains("16 Pro") {
+                    let token = classifications[idx].stableTokenID
+                    let name = classifications[idx].displayName
+                    let isWeb = token.contains("web.") || token.contains(".web.") || name.contains(".com") || name.contains(".org")
+
+                    classifications[idx].deviceName = isWeb ? "Web" : "iPhone"
+                    classifications[idx].deviceIcon = isWeb ? "globe" : "iphone"
+                    didMutate = true
+                }
+            }
+            if didMutate {
+                saveToDisk()
+                syncWidgetSnapshot(now: referenceDate)
+            }
         }
     }
 
@@ -776,7 +1544,7 @@ public final class AppDataStore: ObservableObject {
 
         let snapshot = WidgetSnapshot(
             generatedAt: now,
-            lastUpdatedAt: refreshState.lastSuccessAt,
+            lastUpdatedAt: now,
             isStale: refreshState.isStale(relativeTo: now),
             hasRefreshError: refreshState.status == .failed,
             permissionState: permissionState,

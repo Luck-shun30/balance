@@ -7,19 +7,192 @@ public struct GoalsManagementSheet: View {
     @EnvironmentObject private var store: AppDataStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var editingGoalType: GoalType = .dailyWorkTarget
+    @State private var goalToEdit: Goal? = nil
+    @State private var showNewGoalDialog: Bool = false
+    @State private var goalPendingDelete: Goal? = nil
+
+    public var isModal: Bool
+
+    public init(isModal: Bool = false) {
+        self.isModal = isModal
+    }
+
+    public var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            BrandTheme.canvasMidnight.ignoresSafeArea()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
+                    if store.goals.isEmpty {
+                        VStack(spacing: 12) {
+                            Image(systemName: "target")
+                                .font(.system(size: 40))
+                                .foregroundStyle(BrandTheme.textSecondary)
+                            Text("No Active Targets")
+                                .font(BrandTheme.displayFont(size: 18, weight: .bold))
+                                .foregroundStyle(BrandTheme.textPrimary)
+                            Text("Tap + to create your daily ratio target.")
+                                .font(BrandTheme.captionFont(size: 13, weight: .regular))
+                                .foregroundStyle(BrandTheme.textSecondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 60)
+                    } else {
+                        VStack(spacing: 12) {
+                            ForEach(store.goals) { goal in
+                                configuredGoalCard(goal)
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 32)
+                }
+                .padding(.horizontal, BrandTheme.screenGutter)
+                .padding(.top, BrandTheme.spacingMD)
+            }
+        }
+        .navigationTitle("Goals")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack(spacing: 12) {
+                    Button {
+                        HapticManager.selection()
+                        showNewGoalDialog = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+                    .accessibilityLabel("Add New Goal")
+
+                    if isModal {
+                        Button("Done") {
+                            dismiss()
+                        }
+                        .font(BrandTheme.displayFont(size: 15, weight: .semibold))
+                        .foregroundStyle(BrandTheme.accentBlue)
+                    }
+                }
+            }
+        }
+        .sheet(item: $goalToEdit) { goal in
+            GoalEditorDialogView(existingGoal: goal)
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $showNewGoalDialog) {
+            GoalEditorDialogView(existingGoal: nil)
+                .environmentObject(store)
+        }
+        .alert(
+            "Delete Goal?",
+            isPresented: Binding(
+                get: { goalPendingDelete != nil },
+                set: { if !$0 { goalPendingDelete = nil } }
+            ),
+            presenting: goalPendingDelete
+        ) { goal in
+            Button("Delete Goal", role: .destructive) {
+                HapticManager.success()
+                store.deleteGoal(id: goal.id)
+                goalPendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) {
+                goalPendingDelete = nil
+            }
+        } message: { goal in
+            Text("Remove '\(goal.type.title)' (\(goal.targetFormattedSummary))?")
+        }
+    }
+
+    private func configuredGoalCard(_ goal: Goal) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: goal.type.symbolName)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(goal.isActive ? BrandTheme.workGreen : BrandTheme.textSecondary)
+
+                Text(goal.type.title)
+                    .font(BrandTheme.displayFont(size: 16, weight: .bold))
+                    .foregroundStyle(BrandTheme.textPrimary)
+
+                Spacer()
+
+                Text(goal.isActive ? "ACTIVE" : "PAUSED")
+                    .font(BrandTheme.telemetryFont(size: 10, weight: .bold))
+                    .foregroundStyle(goal.isActive ? BrandTheme.workGreen : BrandTheme.textSecondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(BrandTheme.raisedSurface))
+            }
+
+            Text(goal.targetFormattedSummary)
+                .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                .foregroundStyle(BrandTheme.textPrimary)
+
+            HStack(spacing: 12) {
+                // Edit Button opening separate dialog
+                Button {
+                    HapticManager.selection()
+                    goalToEdit = goal
+                } label: {
+                    Label("Edit", systemImage: "pencil")
+                        .font(BrandTheme.captionFont(size: 12, weight: .bold))
+                        .foregroundStyle(BrandTheme.accentBlue)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(BrandTheme.raisedSurface))
+                }
+                .buttonStyle(PressStyle(scaleAmount: 0.94))
+
+                Button {
+                    HapticManager.selection()
+                    store.toggleGoalPause(id: goal.id)
+                } label: {
+                    Label(goal.isActive ? "Pause" : "Resume", systemImage: goal.isActive ? "pause.circle" : "play.circle")
+                        .font(BrandTheme.captionFont(size: 12, weight: .semibold))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                }
+                .buttonStyle(PressStyle(scaleAmount: 0.94))
+
+                Spacer()
+
+                Button(role: .destructive) {
+                    HapticManager.mediumImpact()
+                    goalPendingDelete = goal
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(BrandTheme.alertRed)
+                }
+                .buttonStyle(PressStyle(scaleAmount: 0.92))
+            }
+        }
+        .telemetryCard(padding: 16, cornerRadius: 20)
+    }
+}
+
+// MARK: - Separate Dedicated Dialog Box for Adding or Editing Goals
+
+public struct GoalEditorDialogView: View {
+    @EnvironmentObject private var store: AppDataStore
+    @Environment(\.dismiss) private var dismiss
+
+    public let existingGoal: Goal?
+
+    @State private var selectedGoalType: GoalType = .dailyWorkTarget
     @State private var workHours: Int = 3
-    @State private var workMinutesPart: Int = 6
+    @State private var workMinutesPart: Int = 0
     @State private var relaxHours: Int = 1
     @State private var relaxMinutesPart: Int = 30
     @State private var minRatio: Double = 1.5
     @State private var maxRatio: Double = 3.0
     @State private var reminderEnabled: Bool = false
     @State private var validationError: String?
-    @State private var goalPendingDelete: Goal?
-    @State private var notificationStatusNote: String?
 
-    public init() {}
+    public init(existingGoal: Goal?) {
+        self.existingGoal = existingGoal
+    }
 
     public var body: some View {
         NavigationStack {
@@ -28,331 +201,236 @@ public struct GoalsManagementSheet: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
-                        // Non-blocking Insight Promise
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "hand.raised.slash.fill")
-                                .foregroundStyle(BrandTheme.workGreen)
-                                .padding(.top, 2)
-                            Text("Goals are personal targets for insight only. They never block apps, interrupt sessions, or change iOS Screen Time limits.")
-                                .font(.caption)
-                                .foregroundStyle(BrandTheme.textSecondary)
+                        // Type Picker
+                        Picker("Type", selection: $selectedGoalType) {
+                            ForEach(GoalType.allCases) { gType in
+                                Text(gType.shortTitle).tag(gType)
+                            }
                         }
-                        .graphiteCard(padding: 14)
+                        .pickerStyle(.segmented)
+                        .onChange(of: selectedGoalType) { _, _ in
+                            validationError = nil
+                        }
 
-                        // Existing Active & Paused Goals
-                        VStack(alignment: .leading, spacing: BrandTheme.spacingSM) {
-                            Text("Configured Goals")
-                                .font(.headline.weight(.semibold))
-                                .foregroundStyle(BrandTheme.textPrimary)
-                                .accessibilityAddTraits(.isHeader)
+                        // Target Value Clock Drum Wheel Picker Box
+                        VStack(alignment: .leading, spacing: 14) {
+                            switch selectedGoalType {
+                            case .dailyWorkTarget:
+                                HStack {
+                                    Text("DAILY WORK TARGET")
+                                        .font(BrandTheme.secondaryFont(size: 11, weight: .bold))
+                                        .tracking(0.8)
+                                        .foregroundStyle(BrandTheme.workGreen)
+                                    Spacer()
+                                    Text(DurationFormatting.shortHoursMinutes(minutes: workHours * 60 + workMinutesPart))
+                                        .font(BrandTheme.roundedMetricFont(size: 18, weight: .bold))
+                                        .foregroundStyle(BrandTheme.textPrimary)
+                                }
 
-                            if store.goals.isEmpty {
-                                Text("No goals configured yet. Use the form below to create a target.")
-                                    .font(.caption)
-                                    .foregroundStyle(BrandTheme.textSecondary)
-                                    .padding(.vertical, 8)
-                            } else {
-                                ForEach(store.goals) { goal in
-                                    configuredGoalRow(goal)
+                                HStack(spacing: 12) {
+                                    Picker("Hours", selection: $workHours) {
+                                        ForEach(0...14, id: \.self) { h in
+                                            Text("\(h)h")
+                                                .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                                                .foregroundStyle(BrandTheme.textPrimary)
+                                                .tag(h)
+                                        }
+                                    }
+                                    .pickerStyle(.wheel)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 110)
+                                    .clipped()
+                                    .onChange(of: workHours) { _, _ in HapticManager.rigidTick() }
+
+                                    Picker("Minutes", selection: $workMinutesPart) {
+                                        ForEach(Array(stride(from: 0, through: 55, by: 5)), id: \.self) { m in
+                                            Text(String(format: "%02dm", m))
+                                                .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                                                .foregroundStyle(BrandTheme.textPrimary)
+                                                .tag(m)
+                                        }
+                                    }
+                                    .pickerStyle(.wheel)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 110)
+                                    .clipped()
+                                    .onChange(of: workMinutesPart) { _, _ in HapticManager.rigidTick() }
+                                }
+
+                            case .dailyRelaxCeiling:
+                                HStack {
+                                    Text("DAILY RELAX CEILING")
+                                        .font(BrandTheme.secondaryFont(size: 11, weight: .bold))
+                                        .tracking(0.8)
+                                        .foregroundStyle(BrandTheme.alertRed)
+                                    Spacer()
+                                    Text(DurationFormatting.shortHoursMinutes(minutes: relaxHours * 60 + relaxMinutesPart))
+                                        .font(BrandTheme.roundedMetricFont(size: 18, weight: .bold))
+                                        .foregroundStyle(BrandTheme.textPrimary)
+                                }
+
+                                HStack(spacing: 12) {
+                                    Picker("Hours", selection: $relaxHours) {
+                                        ForEach(0...12, id: \.self) { h in
+                                            Text("\(h)h")
+                                                .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                                                .foregroundStyle(BrandTheme.textPrimary)
+                                                .tag(h)
+                                        }
+                                    }
+                                    .pickerStyle(.wheel)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 110)
+                                    .clipped()
+                                    .onChange(of: relaxHours) { _, _ in HapticManager.rigidTick() }
+
+                                    Picker("Minutes", selection: $relaxMinutesPart) {
+                                        ForEach(Array(stride(from: 0, through: 55, by: 5)), id: \.self) { m in
+                                            Text(String(format: "%02dm", m))
+                                                .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
+                                                .foregroundStyle(BrandTheme.textPrimary)
+                                                .tag(m)
+                                        }
+                                    }
+                                    .pickerStyle(.wheel)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 110)
+                                    .clipped()
+                                    .onChange(of: relaxMinutesPart) { _, _ in HapticManager.rigidTick() }
+                                }
+
+                            case .workToRelaxRatioRange:
+                                HStack {
+                                    Text("ALLOWED RATIO RANGE")
+                                        .font(BrandTheme.secondaryFont(size: 11, weight: .bold))
+                                        .tracking(0.8)
+                                        .foregroundStyle(BrandTheme.accentBlue)
+                                    Spacer()
+                                    Text(String(format: "%.1f : 1 — %.1f : 1", minRatio, maxRatio))
+                                        .font(BrandTheme.roundedMetricFont(size: 16, weight: .bold))
+                                        .foregroundStyle(BrandTheme.textPrimary)
+                                }
+
+                                HStack(spacing: 12) {
+                                    Picker("Min Ratio", selection: $minRatio) {
+                                        ForEach(Array(stride(from: 0.5, through: 6.0, by: 0.1)), id: \.self) { r in
+                                            Text(String(format: "%.1f : 1", r))
+                                                .font(BrandTheme.roundedMetricFont(size: 17, weight: .bold))
+                                                .foregroundStyle(BrandTheme.textPrimary)
+                                                .tag(r)
+                                        }
+                                    }
+                                    .pickerStyle(.wheel)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 110)
+                                    .clipped()
+                                    .onChange(of: minRatio) { _, _ in HapticManager.rigidTick() }
+
+                                    Picker("Max Ratio", selection: $maxRatio) {
+                                        ForEach(Array(stride(from: 1.0, through: 8.0, by: 0.1)), id: \.self) { r in
+                                            Text(String(format: "%.1f : 1", r))
+                                                .font(BrandTheme.roundedMetricFont(size: 17, weight: .bold))
+                                                .foregroundStyle(BrandTheme.textPrimary)
+                                                .tag(r)
+                                        }
+                                    }
+                                    .pickerStyle(.wheel)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 110)
+                                    .clipped()
+                                    .onChange(of: maxRatio) { _, _ in HapticManager.rigidTick() }
                                 }
                             }
                         }
+                        .telemetryCard()
 
-                        // Editor Card
-                        goalEditorCard
+                        Toggle("Daily Reminder", isOn: $reminderEnabled)
+                            .font(BrandTheme.displayFont(size: 15, weight: .semibold))
+                            .foregroundStyle(BrandTheme.textPrimary)
+                            .tint(BrandTheme.accentBlue)
+
+                        if let validationError {
+                            Text(validationError)
+                                .font(BrandTheme.captionFont(size: 12, weight: .semibold))
+                                .foregroundStyle(BrandTheme.alertRed)
+                        }
+
+                        Button {
+                            saveGoal()
+                        } label: {
+                            Text(existingGoal != nil ? "Save Changes" : "Create Target")
+                                .font(BrandTheme.displayFont(size: 15, weight: .bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .foregroundStyle(Color.white)
+                                .background(Capsule().fill(BrandTheme.accentBlue))
+                        }
+                        .buttonStyle(PressStyle())
                     }
                     .padding(.horizontal, BrandTheme.screenGutter)
                     .padding(.vertical, BrandTheme.spacingMD)
                 }
             }
-            .navigationTitle("Goals")
+            .navigationTitle(existingGoal != nil ? "Edit Goal" : "New Goal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") {
                         dismiss()
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-                }
-            }
-            .alert(
-                "Delete Goal?",
-                isPresented: Binding(
-                    get: { goalPendingDelete != nil },
-                    set: { if !$0 { goalPendingDelete = nil } }
-                ),
-                presenting: goalPendingDelete
-            ) { goal in
-                Button("Delete Goal", role: .destructive) {
-                    store.deleteGoal(id: goal.id)
-                    goalPendingDelete = nil
-                }
-                Button("Cancel", role: .cancel) {
-                    goalPendingDelete = nil
-                }
-            } message: { goal in
-                Text("Remove '\(goal.type.title)' (\(goal.targetFormattedSummary))? Your historical activity data is unaffected.")
-            }
-        }
-    }
-
-    private func configuredGoalRow(_ goal: Goal) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: goal.type.symbolName)
-                    .foregroundStyle(goal.isActive ? BrandTheme.workGreen : BrandTheme.textSecondary)
-                Text(goal.type.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-                Spacer()
-                Text(goal.isActive ? "ACTIVE" : "PAUSED")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(goal.isActive ? BrandTheme.workGreen : BrandTheme.textSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(BrandTheme.raisedSurface))
-            }
-
-            Text(goal.targetFormattedSummary)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(BrandTheme.textSecondary)
-
-            HStack(spacing: 12) {
-                Button {
-                    loadGoalIntoEditor(goal)
-                } label: {
-                    Label("Load into Editor", systemImage: "pencil")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(BrandTheme.workGreen)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    store.toggleGoalPause(id: goal.id)
-                } label: {
-                    Label(goal.isActive ? "Pause" : "Resume", systemImage: goal.isActive ? "pause.circle" : "play.circle")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(BrandTheme.textPrimary)
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                Button(role: .destructive) {
-                    goalPendingDelete = goal
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(BrandTheme.alertRed)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.top, 4)
-        }
-        .graphiteCard(padding: 14, cornerRadius: 16)
-    }
-
-    private var goalEditorCard: some View {
-        VStack(alignment: .leading, spacing: BrandTheme.spacingMD) {
-            Text("Add or Update Goal by Type")
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(BrandTheme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-
-            Picker("Goal Type", selection: $editingGoalType) {
-                ForEach(GoalType.allCases) { gType in
-                    Text(gType.title).tag(gType)
-                }
-            }
-            .pickerStyle(.segmented)
-            .onChange(of: editingGoalType) { _, _ in
-                validationError = nil
-            }
-
-            Text(editingGoalType.subtitle)
-                .font(.caption)
-                .foregroundStyle(BrandTheme.textSecondary)
-
-            switch editingGoalType {
-            case .dailyWorkTarget:
-                VStack(alignment: .leading, spacing: 8) {
-                    Stepper("Hours: \(workHours)h", value: $workHours, in: 0...14)
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(BrandTheme.textPrimary)
-                    Stepper("Minutes: \(workMinutesPart)m", value: $workMinutesPart, in: 0...55, step: 5)
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(BrandTheme.textPrimary)
-                    Text("Target: \(DurationFormatting.shortHoursMinutes(minutes: workHours * 60 + workMinutesPart)) per day")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(BrandTheme.workGreen)
-                }
-
-            case .dailyRelaxCeiling:
-                VStack(alignment: .leading, spacing: 8) {
-                    Stepper("Hours: \(relaxHours)h", value: $relaxHours, in: 0...12)
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(BrandTheme.textPrimary)
-                    Stepper("Minutes: \(relaxMinutesPart)m", value: $relaxMinutesPart, in: 0...55, step: 5)
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(BrandTheme.textPrimary)
-                    Text("Daily Ceiling: \(DurationFormatting.shortHoursMinutes(minutes: relaxHours * 60 + relaxMinutesPart)) per day")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(BrandTheme.relaxNeutral)
-                }
-
-            case .workToRelaxRatioRange:
-                VStack(alignment: .leading, spacing: 8) {
-                    Stepper(
-                        String(format: "Minimum Ratio: %.1f : 1", minRatio),
-                        value: $minRatio,
-                        in: 0.2...8.0,
-                        step: 0.1
-                    )
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(BrandTheme.textPrimary)
-
-                    Stepper(
-                        String(format: "Maximum Ratio: %.1f : 1", maxRatio),
-                        value: $maxRatio,
-                        in: 0.5...10.0,
-                        step: 0.1
-                    )
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(BrandTheme.textPrimary)
-                }
-            }
-
-            Toggle(isOn: $reminderEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Optional Evening Check-in Reminder")
-                        .font(.subheadline)
-                        .foregroundStyle(BrandTheme.textPrimary)
-                    Text("Uses local notification without sensitive app names.")
-                        .font(.caption2)
-                        .foregroundStyle(BrandTheme.textSecondary)
-                }
-            }
-            .tint(BrandTheme.workGreen)
-            .onChange(of: reminderEnabled) { _, enabled in
-                if enabled {
-                    requestNotificationPermissionIfNeeded()
-                }
-            }
-
-            if let note = notificationStatusNote {
-                Text(note)
-                    .font(.caption2)
                     .foregroundStyle(BrandTheme.textSecondary)
-            }
-
-            if let validationError {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(BrandTheme.alertRed)
-                    Text(validationError)
-                        .font(.caption)
-                        .foregroundStyle(BrandTheme.alertRed)
                 }
             }
-
-            Button {
-                saveGoalFromEditor()
-            } label: {
-                Text("Save Active Goal")
-                    .font(.subheadline.weight(.bold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(BrandTheme.midnightFixed)
-                    .background(
-                        RoundedRectangle(cornerRadius: BrandTheme.controlCornerRadius, style: .continuous)
-                            .fill(BrandTheme.workGreen)
-                    )
+            .onAppear {
+                if let goal = existingGoal {
+                    selectedGoalType = goal.type
+                    switch goal.type {
+                    case .dailyWorkTarget:
+                        workHours = goal.targetMinutes / 60
+                        workMinutesPart = goal.targetMinutes % 60
+                    case .dailyRelaxCeiling:
+                        relaxHours = goal.targetMinutes / 60
+                        relaxMinutesPart = goal.targetMinutes % 60
+                    case .workToRelaxRatioRange:
+                        minRatio = goal.minRatio
+                        maxRatio = goal.maxRatio
+                    }
+                    reminderEnabled = goal.reminderEnabled
+                }
             }
-            .buttonStyle(.plain)
         }
-        .graphiteCard()
     }
 
-    private func loadGoalIntoEditor(_ goal: Goal) {
-        editingGoalType = goal.type
-        switch goal.type {
-        case .dailyWorkTarget:
-            workHours = goal.targetMinutes / 60
-            workMinutesPart = goal.targetMinutes % 60
-        case .dailyRelaxCeiling:
-            relaxHours = goal.targetMinutes / 60
-            relaxMinutesPart = goal.targetMinutes % 60
-        case .workToRelaxRatioRange:
-            minRatio = goal.minRatio
-            maxRatio = goal.maxRatio
-        }
-        reminderEnabled = goal.reminderEnabled
-        validationError = nil
-    }
-
-    private func saveGoalFromEditor() {
-        switch editingGoalType {
+    private func saveGoal() {
+        switch selectedGoalType {
         case .dailyWorkTarget:
             let mins = workHours * 60 + workMinutesPart
-            guard mins >= 10 && mins <= 16 * 60 else {
-                validationError = "Work target must be between 10 minutes and 16 hours per day."
+            guard mins >= 10 else {
+                validationError = "Minimum 10 minutes required."
                 return
             }
-            let existingID = store.goals.first(where: { $0.type == .dailyWorkTarget })?.id ?? UUID()
-            store.upsertGoal(
-                Goal(
-                    id: existingID,
-                    type: .dailyWorkTarget,
-                    targetMinutes: mins,
-                    reminderEnabled: reminderEnabled
-                )
-            )
+            let goalId = existingGoal?.id ?? UUID()
+            store.upsertGoal(Goal(id: goalId, type: .dailyWorkTarget, targetMinutes: mins, reminderEnabled: reminderEnabled))
 
         case .dailyRelaxCeiling:
             let mins = relaxHours * 60 + relaxMinutesPart
-            guard mins >= 5 && mins <= 16 * 60 else {
-                validationError = "Relax ceiling must be between 5 minutes and 16 hours per day."
+            guard mins >= 5 else {
+                validationError = "Minimum 5 minutes required."
                 return
             }
-            let existingID = store.goals.first(where: { $0.type == .dailyRelaxCeiling })?.id ?? UUID()
-            store.upsertGoal(
-                Goal(
-                    id: existingID,
-                    type: .dailyRelaxCeiling,
-                    targetMinutes: mins,
-                    reminderEnabled: reminderEnabled
-                )
-            )
+            let goalId = existingGoal?.id ?? UUID()
+            store.upsertGoal(Goal(id: goalId, type: .dailyRelaxCeiling, targetMinutes: mins, reminderEnabled: reminderEnabled))
 
         case .workToRelaxRatioRange:
             guard maxRatio > minRatio else {
-                validationError = "Maximum ratio must be strictly greater than minimum ratio."
+                validationError = "Max ratio must exceed min ratio."
                 return
             }
-            let existingID = store.goals.first(where: { $0.type == .workToRelaxRatioRange })?.id ?? UUID()
-            store.upsertGoal(
-                Goal(
-                    id: existingID,
-                    type: .workToRelaxRatioRange,
-                    minRatio: minRatio,
-                    maxRatio: maxRatio,
-                    reminderEnabled: reminderEnabled
-                )
-            )
+            let goalId = existingGoal?.id ?? UUID()
+            store.upsertGoal(Goal(id: goalId, type: .workToRelaxRatioRange, minRatio: minRatio, maxRatio: maxRatio, reminderEnabled: reminderEnabled))
         }
-        validationError = nil
-    }
 
-    private func requestNotificationPermissionIfNeeded() {
-        #if canImport(UserNotifications)
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            Task { @MainActor in
-                notificationStatusNote = granted
-                    ? "Local evening reflection reminder enabled."
-                    : "Notification permission is off in iOS Settings. Goal progress still appears inside the app."
-            }
-        }
-        #endif
+        HapticManager.success()
+        dismiss()
     }
 }

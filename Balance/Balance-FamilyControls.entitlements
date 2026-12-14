@@ -6,7 +6,7 @@
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.projectstreak.workrelaxratio</string>
+		<string>group.com.projectstreak.balance.dev</string>
 	</array>
 </dict>
 </plist>

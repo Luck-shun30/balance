@@ -4,241 +4,279 @@ import UIKit
 #endif
 
 public enum BrandTheme {
-    // MARK: - Light Theme & Neo-Brutalist Colors
+    // MARK: - Image1 Pitch Black & Charcoal Glass Theme
 
-    /// Canvas Background: Crisp white in light mode; Midnight deep black in dark mode
+    /// Canvas Background: Pitch Black (#000000) in dark mode; System Grouped (#F2F2F7) in light mode
     public static let canvasMidnight = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 14.0 / 255.0, green: 14.0 / 255.0, blue: 16.0 / 255.0, alpha: 1.0) // #0E0E10
-            : UIColor(red: 255.0 / 255.0, green: 255.0 / 255.0, blue: 255.0 / 255.0, alpha: 1.0) // #FFFFFF
+            ? UIColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0) // #000000
+            : UIColor(red: 242.0 / 255.0, green: 242.0 / 255.0, blue: 247.0 / 255.0, alpha: 1.0) // #F2F2F7
     })
+
     public static let canvasWhite = Color.white
+
     public static let canvasPaper = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 20.0 / 255.0, green: 20.0 / 255.0, blue: 24.0 / 255.0, alpha: 1.0)
-            : UIColor(red: 250.0 / 255.0, green: 250.0 / 255.0, blue: 248.0 / 255.0, alpha: 1.0)
+            ? UIColor(red: 10.0 / 255.0, green: 10.0 / 255.0, blue: 12.0 / 255.0, alpha: 1.0)
+            : UIColor(red: 238.0 / 255.0, green: 238.0 / 255.0, blue: 242.0 / 255.0, alpha: 1.0)
     })
 
-    /// Foreground Card Surface: Pure white in light; Dark graphite in dark mode
+    /// Primary Card Surface: Charcoal Glass (#141416) in dark mode; Crisp White (#FFFFFF) in light mode
     public static let surfaceGraphite = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 26.0 / 255.0, green: 26.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0) // #1A1A1E
+            ? UIColor(red: 20.0 / 255.0, green: 20.0 / 255.0, blue: 22.0 / 255.0, alpha: 1.0) // #141416
             : UIColor(red: 255.0 / 255.0, green: 255.0 / 255.0, blue: 255.0 / 255.0, alpha: 1.0) // #FFFFFF
     })
+
+    /// Raised Secondary Surface: #1C1C1E in dark mode; #E5E5EA in light mode
     public static let raisedSurface = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 39.0 / 255.0, green: 39.0 / 255.0, blue: 42.0 / 255.0, alpha: 1.0) // #27272A
-            : UIColor(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 242.0 / 255.0, alpha: 1.0) // #F5F5F2
+            ? UIColor(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0, alpha: 1.0) // #1C1C1E
+            : UIColor(red: 229.0 / 255.0, green: 229.0 / 255.0, blue: 234.0 / 255.0, alpha: 1.0) // #E5E5EA
     })
 
-    /// Neo-Brutal Solid Ink Black in light mode / Pure White in dark mode
+    /// Primary Ink: Pure White (#FFFFFF) in dark mode; Stark Black (#000000) in light mode
     public static let inkBlack = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 255.0 / 255.0, green: 255.0 / 255.0, blue: 255.0 / 255.0, alpha: 1.0)
-            : UIColor(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0, alpha: 1.0)
+            ? UIColor.white
+            : UIColor.black
     })
-    public static let textPrimary = Color(uiColor: UIColor { trait in
-        trait.userInterfaceStyle == .dark
-            ? UIColor(red: 255.0 / 255.0, green: 255.0 / 255.0, blue: 255.0 / 255.0, alpha: 1.0)
-            : UIColor(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0, alpha: 1.0)
-    })
+
+    public static let textPrimary = inkBlack
+
+    /// Secondary Ink: System Gray (#8E8E93) in dark; (#6C6C70) in light
     public static let textSecondary = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 156.0 / 255.0, green: 163.0 / 255.0, blue: 175.0 / 255.0, alpha: 1.0) // #9CA3AF
-            : UIColor(red: 90.0 / 255.0, green: 94.0 / 255.0, blue: 102.0 / 255.0, alpha: 1.0) // #5A5E66
+            ? UIColor(red: 142.0 / 255.0, green: 142.0 / 255.0, blue: 147.0 / 255.0, alpha: 1.0) // #8E8E93
+            : UIColor(red: 108.0 / 255.0, green: 108.0 / 255.0, blue: 112.0 / 255.0, alpha: 1.0)
     })
+
+    /// Tertiary Muted Ink: Dim Gray (#48484A) in dark; (#AEAEB2) in light
+    public static let textMuted = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 72.0 / 255.0, green: 72.0 / 255.0, blue: 74.0 / 255.0, alpha: 1.0) // #48484A
+            : UIColor(red: 174.0 / 255.0, green: 174.0 / 255.0, blue: 178.0 / 255.0, alpha: 1.0)
+    })
+
+    /// Subtle Hairline Divider (0.5pt)
     public static let divider = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 45.0 / 255.0, green: 45.0 / 255.0, blue: 53.0 / 255.0, alpha: 1.0)
-            : UIColor(red: 228.0 / 255.0, green: 231.0 / 255.0, blue: 236.0 / 255.0, alpha: 1.0)
+            ? UIColor(white: 1.0, alpha: 0.08)
+            : UIColor(white: 0.0, alpha: 0.08)
     })
+
+    /// Card Border Hairline
     public static let cardBorder = Color(uiColor: UIColor { trait in
         trait.userInterfaceStyle == .dark
-            ? UIColor(red: 65.0 / 255.0, green: 65.0 / 255.0, blue: 72.0 / 255.0, alpha: 1.0)
-            : UIColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 1.0)
+            ? UIColor(white: 1.0, alpha: 0.06)
+            : UIColor(white: 0.0, alpha: 0.06)
     })
 
-    /// Neo-Brutal Accent Colors
-    public static let workGreen = Color(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0) // Accent green #16A34A
-    public static let relaxNeutral = Color(red: 100.0 / 255.0, green: 116.0 / 255.0, blue: 139.0 / 255.0) // Comic slate #64748B
-    public static let alertRed = Color(red: 239.0 / 255.0, green: 68.0 / 255.0, blue: 68.0 / 255.0)
+    // MARK: - Exact Signal Accents from image1.png
 
-    /// Neo-Brutalist Offset Shadow Pastels (from image copy 2 and image copy 4)
-    public static let shadowPeach = Color(red: 254.0 / 255.0, green: 237.0 / 255.0, blue: 218.0 / 255.0) // Soft peach
-    public static let shadowMint = Color(red: 220.0 / 255.0, green: 252.0 / 255.0, blue: 231.0 / 255.0) // Pastel green
-    public static let shadowPurple = Color(red: 237.0 / 255.0, green: 233.0 / 255.0, blue: 254.0 / 255.0) // Pastel purple
-    public static let shadowYellow = Color(red: 254.0 / 255.0, green: 240.0 / 255.0, blue: 138.0 / 255.0) // Pastel yellow
-    public static let shadowBlack = Color.black
+    /// Electric Sapphire Blue: #0A84FF in dark mode; #007AFF in light mode (Active Tab & Primary Highlights)
+    public static let accentBlue = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 10.0 / 255.0, green: 132.0 / 255.0, blue: 255.0 / 255.0, alpha: 1.0) // #0A84FF
+            : UIColor(red: 0.0 / 255.0, green: 122.0 / 255.0, blue: 255.0 / 255.0, alpha: 1.0)  // #007AFF
+    })
 
-    // MARK: - Explicit Fixed Colors for Badges & Accents
-    public static let midnightFixed = Color(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0)
+    /// Alias accentCyan to accentBlue for system-wide blue styling
+    public static let accentCyan = accentBlue
+
+    /// Signal Emerald Green: #30D158 in dark mode; #34C759 in light mode (Work Time, Waveform, Positive Delta)
+    public static let workGreen = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0, alpha: 1.0) // #30D158
+            : UIColor(red: 52.0 / 255.0, green: 199.0 / 255.0, blue: 89.0 / 255.0, alpha: 1.0)  // #34C759
+    })
+
+    /// Neutral Relax Slate: #8E8E93 in dark mode; #6C6C70 in light mode
+    public static let relaxNeutral = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 142.0 / 255.0, green: 142.0 / 255.0, blue: 147.0 / 255.0, alpha: 1.0)
+            : UIColor(red: 108.0 / 255.0, green: 108.0 / 255.0, blue: 112.0 / 255.0, alpha: 1.0)
+    })
+
+    /// Vibrant Coral Red: #FF453A in dark mode; #D70015 in light mode (Relax Overages, Liabilities)
+    public static let alertRed = Color(uiColor: UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 255.0 / 255.0, green: 69.0 / 255.0, blue: 58.0 / 255.0, alpha: 1.0) // #FF453A
+            : UIColor(red: 215.0 / 255.0, green: 0.0 / 255.0, blue: 21.0 / 255.0, alpha: 1.0)
+    })
+
+    // Fixed color constants
+    public static let midnightFixed = Color.black
     public static let whiteFixed = Color.white
-    public static let graphiteFixed = Color.white
-    public static let raisedFixed = Color(red: 245.0 / 255.0, green: 245.0 / 255.0, blue: 242.0 / 255.0)
-    public static let workGreenFixed = Color(red: 22.0 / 255.0, green: 163.0 / 255.0, blue: 74.0 / 255.0)
-    public static let relaxNeutralFixed = Color(red: 100.0 / 255.0, green: 116.0 / 255.0, blue: 139.0 / 255.0)
-    public static let textPrimaryFixed = Color(red: 16.0 / 255.0, green: 16.0 / 255.0, blue: 18.0 / 255.0)
-    public static let textSecondaryFixed = Color(red: 90.0 / 255.0, green: 94.0 / 255.0, blue: 102.0 / 255.0)
-    public static let dividerFixed = Color(red: 228.0 / 255.0, green: 231.0 / 255.0, blue: 236.0 / 255.0)
-    public static let alertRedFixed = Color(red: 239.0 / 255.0, green: 68.0 / 255.0, blue: 68.0 / 255.0)
+    public static let graphiteFixed = Color(red: 20.0 / 255.0, green: 20.0 / 255.0, blue: 22.0 / 255.0)
+    public static let raisedFixed = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0)
+    public static let workGreenFixed = Color(red: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0)
+    public static let relaxNeutralFixed = Color(red: 142.0 / 255.0, green: 142.0 / 255.0, blue: 147.0 / 255.0)
+    public static let textPrimaryFixed = Color.white
+    public static let textSecondaryFixed = Color(red: 142.0 / 255.0, green: 142.0 / 255.0, blue: 147.0 / 255.0)
+    public static let dividerFixed = Color.white.opacity(0.08)
+    public static let alertRedFixed = Color(red: 255.0 / 255.0, green: 69.0 / 255.0, blue: 58.0 / 255.0)
 
-    // MARK: - Spacing & Radii Constants
+    // MARK: - Spacing & Radii Constants (Replicating image1.png 26pt Cards)
     public static let screenGutter: CGFloat = 20
-    public static let cardPadding: CGFloat = 16
-    public static let cardCornerRadius: CGFloat = 20
-    public static let controlCornerRadius: CGFloat = 14
+    public static let cardPadding: CGFloat = 20
+    public static let cardCornerRadius: CGFloat = 26
+    public static let controlCornerRadius: CGFloat = 16
     public static let spacingXS: CGFloat = 4
     public static let spacingSM: CGFloat = 8
-    public static let spacingMD: CGFloat = 12
-    public static let spacingLG: CGFloat = 16
+    public static let spacingMD: CGFloat = 14
+    public static let spacingLG: CGFloat = 18
     public static let spacingXL: CGFloat = 24
     public static let spacingXXL: CGFloat = 32
 
     public static func color(for category: AppCategoryClass) -> Color {
         switch category {
         case .work: return workGreen
-        case .relax: return relaxNeutral
+        case .relax: return alertRed
         case .unclassified: return textSecondary
         case .excluded: return divider
         }
     }
 
-    // MARK: - Typography Helpers (Matching image copy 2.png and image copy 4.png)
+    // MARK: - Typography Tokens (Barlow Primary + Inter Secondary)
 
-    /// Main App Font: Bold, modern, grotesque sans-serif (consistent across entire app)
+    /// Main Barlow Font Family for headlines, hero metrics, buttons, and primary elements
     public static func displayFont(size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight, design: .default)
+        FontRegistration.registerFontsIfNeeded()
+        let fontName: String
+        switch weight {
+        case .black, .heavy:
+            fontName = "BarlowCondensed-Bold"
+        case .bold:
+            fontName = "BarlowSemiCondensed-Bold"
+        case .semibold:
+            fontName = "BarlowSemiCondensed-SemiBold"
+        case .medium:
+            fontName = "BarlowSemiCondensed-Medium"
+        case .regular:
+            fontName = "BarlowSemiCondensed-Regular"
+        default:
+            fontName = "BarlowSemiCondensed-Bold"
+        }
+        return Font.custom(fontName, size: size)
     }
 
-    /// Modern geometric metric numerals (NO rounded font)
+    /// Tabular Barlow Condensed Bold Metric Numerals for Stable Readouts
     public static func roundedMetricFont(size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight, design: .default).monospacedDigit()
+        FontRegistration.registerFontsIfNeeded()
+        let fontName: String
+        switch weight {
+        case .black, .heavy:
+            fontName = "BarlowCondensed-Bold"
+        case .bold:
+            fontName = "BarlowCondensed-Bold"
+        case .semibold:
+            fontName = "BarlowCondensed-SemiBold"
+        default:
+            fontName = "BarlowCondensed-Medium"
+        }
+        return Font.custom(fontName, size: size).monospacedDigit()
     }
 
-    /// Formal font for Stoic quotes or reflective philosophy (from image copy 4.png)
-    public static func formalFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .serif)
+    /// Inter Font Family for Secondary Text, Subtitles, and Table Row Labels (Image1 Style)
+    public static func secondaryFont(size: CGFloat = 13, weight: Font.Weight = .regular) -> Font {
+        FontRegistration.registerFontsIfNeeded()
+        let fontName: String
+        switch weight {
+        case .black, .heavy, .bold:
+            fontName = "Inter-Bold"
+        case .semibold:
+            fontName = "Inter-SemiBold"
+        case .medium:
+            fontName = "Inter-Medium"
+        case .regular:
+            fontName = "Inter-Regular"
+        default:
+            fontName = "Inter-Regular"
+        }
+        return Font.custom(fontName, size: size)
     }
 
-    public static func captionFont(size: CGFloat = 12, weight: Font.Weight = .medium) -> Font {
-        .system(size: size, weight: weight, design: .default)
+    /// Monospaced Inter Telemetry Font for Tags, Split Badges, and Status Readouts
+    public static func telemetryFont(size: CGFloat = 12, weight: Font.Weight = .bold) -> Font {
+        secondaryFont(size: size, weight: weight).monospacedDigit()
+    }
+
+    /// Caption font for labels, secondary notes, and metadata (Inter)
+    public static func captionFont(size: CGFloat = 13, weight: Font.Weight = .regular) -> Font {
+        secondaryFont(size: size, weight: weight)
     }
 }
 
-// MARK: - Neo-Brutalist Comic Card Modifier (Solid Black Border + Hard Offset Shadow)
+// MARK: - Image1 Modern Charcoal Card Modifier
 
-public struct NeoBrutalCardModifier: ViewModifier {
+public struct TelemetryCardModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     public var padding: CGFloat
     public var cornerRadius: CGFloat
-    public var offsetColor: Color
-    public var offsetX: CGFloat
-    public var offsetY: CGFloat
-    public var borderWidth: CGFloat
+    public var isRaised: Bool
     public var backgroundColor: Color?
 
     public init(
-        padding: CGFloat = 16,
-        cornerRadius: CGFloat = 20,
-        offsetColor: Color = BrandTheme.shadowBlack,
-        offsetX: CGFloat = 3.5,
-        offsetY: CGFloat = 3.5,
-        borderWidth: CGFloat = 1.8,
+        padding: CGFloat = BrandTheme.cardPadding,
+        cornerRadius: CGFloat = BrandTheme.cardCornerRadius,
+        isRaised: Bool = false,
         backgroundColor: Color? = nil
     ) {
         self.padding = padding
         self.cornerRadius = cornerRadius
-        self.offsetColor = offsetColor
-        self.offsetX = offsetX
-        self.offsetY = offsetY
-        self.borderWidth = borderWidth
+        self.isRaised = isRaised
         self.backgroundColor = backgroundColor
     }
 
     public func body(content: Content) -> some View {
         let isDark = (colorScheme == .dark)
-        let resolvedBg = backgroundColor ?? (isDark ? Color(red: 26.0 / 255.0, green: 26.0 / 255.0, blue: 30.0 / 255.0) : Color.white)
-        let resolvedBorder = isDark ? Color(red: 65.0 / 255.0, green: 65.0 / 255.0, blue: 72.0 / 255.0) : Color.black
-        let resolvedOffset = isDark ? Color.black : offsetColor
+        let resolvedBg = backgroundColor ?? (isRaised ? BrandTheme.raisedSurface : BrandTheme.surfaceGraphite)
 
         content
             .padding(padding)
             .background(
-                ZStack {
-                    // Solid Offset Shadow Layer
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(resolvedOffset)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                .strokeBorder(resolvedBorder, lineWidth: borderWidth)
-                        )
-                        .offset(x: offsetX, y: offsetY)
-
-                    // Foreground Card
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(resolvedBg)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                .strokeBorder(resolvedBorder, lineWidth: borderWidth)
-                        )
-                }
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(resolvedBg)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5)
+            )
+            .shadow(
+                color: Color.black.opacity(isDark ? 0.35 : 0.05),
+                radius: 12,
+                x: 0,
+                y: 4
             )
     }
 }
 
-// MARK: - Neo-Brutal Button Style
-public struct NeoBrutalButtonStyle: ButtonStyle {
-    @Environment(\.colorScheme) private var colorScheme
-    public var offsetColor: Color = BrandTheme.workGreen
-    public var cornerRadius: CGFloat = 16
-    public var borderWidth: CGFloat = 1.8
+// MARK: - Tactile Press Button Style
 
-    public init(offsetColor: Color = BrandTheme.workGreen, cornerRadius: CGFloat = 16, borderWidth: CGFloat = 1.8) {
-        self.offsetColor = offsetColor
-        self.cornerRadius = cornerRadius
-        self.borderWidth = borderWidth
+public struct PressStyle: ButtonStyle {
+    public var scaleAmount: CGFloat = 0.975
+
+    public init(scaleAmount: CGFloat = 0.975) {
+        self.scaleAmount = scaleAmount
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        let isPressed = configuration.isPressed
-        let isDark = (colorScheme == .dark)
-        let cardBg = isDark ? Color(red: 26.0 / 255.0, green: 26.0 / 255.0, blue: 30.0 / 255.0) : Color.white
-        let borderColor = isDark ? Color(red: 65.0 / 255.0, green: 65.0 / 255.0, blue: 72.0 / 255.0) : Color.black
-
         configuration.label
-            .background(
-                ZStack {
-                    if !isPressed {
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(offsetColor)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                    .strokeBorder(borderColor, lineWidth: borderWidth)
-                            )
-                            .offset(x: 3, y: 3)
-                    }
-
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(cardBg)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                .strokeBorder(borderColor, lineWidth: borderWidth)
-                        )
-                        .offset(x: isPressed ? 3 : 0, y: isPressed ? 3 : 0)
-                }
-            )
-            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: isPressed)
+            .scaleEffect(configuration.isPressed ? scaleAmount : 1.0)
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .animation(.snappy(duration: 0.16), value: configuration.isPressed)
     }
 }
 
-// MARK: - Liquid Glass Material Modifier (SwiftUI Apple HIG / Xcode standard)
+// MARK: - Native Liquid Glass Material Modifier
 
 public struct LiquidGlassDockModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     public let shape: S
-    public var borderWidth: CGFloat = 0.8
+    public var borderWidth: CGFloat = 0.5
 
-    public init(shape: S, borderWidth: CGFloat = 0.8) {
+    public init(shape: S, borderWidth: CGFloat = 0.5) {
         self.shape = shape
         self.borderWidth = borderWidth
     }
@@ -251,54 +289,86 @@ public struct LiquidGlassDockModifier<S: InsettableShape>: ViewModifier {
                     .fill(.ultraThinMaterial)
             }
             .overlay {
-                // Specular top-edge gradient glow + fine border
-                ZStack {
-                    shape
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(isDark ? 0.35 : 0.65),
-                                    Color.white.opacity(0.12),
-                                    Color.clear
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 1.0
-                        )
-                    shape
-                        .strokeBorder(
-                            isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.12),
-                            lineWidth: borderWidth
-                        )
-                }
+                shape
+                    .strokeBorder(
+                        isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08),
+                        lineWidth: borderWidth
+                    )
             }
             .shadow(
-                color: Color.black.opacity(isDark ? 0.35 : 0.10),
-                radius: 12,
+                color: Color.black.opacity(isDark ? 0.45 : 0.08),
+                radius: 16,
                 x: 0,
-                y: 4
+                y: 6
             )
     }
 }
 
+// MARK: - Comprehensive Haptic Feedback Engine
+
+public enum HapticManager {
+    public static func selection() {
+        #if canImport(UIKit)
+        let generator = UISelectionFeedbackGenerator()
+        generator.prepare()
+        generator.selectionChanged()
+        #endif
+    }
+
+    public static func rigidTick() {
+        #if canImport(UIKit)
+        let generator = UIImpactFeedbackGenerator(style: .rigid)
+        generator.prepare()
+        generator.impactOccurred(intensity: 0.75)
+        #endif
+    }
+
+    public static func lightTick() {
+        #if canImport(UIKit)
+        let generator = UIImpactFeedbackGenerator(style: .light)
+        generator.prepare()
+        generator.impactOccurred(intensity: 0.6)
+        #endif
+    }
+
+    public static func mediumImpact() {
+        #if canImport(UIKit)
+        let generator = UIImpactFeedbackGenerator(style: .medium)
+        generator.prepare()
+        generator.impactOccurred()
+        #endif
+    }
+
+    public static func success() {
+        #if canImport(UIKit)
+        let generator = UINotificationFeedbackGenerator()
+        generator.prepare()
+        generator.notificationOccurred(.success)
+        #endif
+    }
+
+    public static func warning() {
+        #if canImport(UIKit)
+        let generator = UINotificationFeedbackGenerator()
+        generator.prepare()
+        generator.notificationOccurred(.warning)
+        #endif
+    }
+}
+
+// MARK: - View Extensions
+
 public extension View {
-    func neoBrutalCard(
-        offsetColor: Color = BrandTheme.shadowBlack,
+    func telemetryCard(
         padding: CGFloat = BrandTheme.cardPadding,
         cornerRadius: CGFloat = BrandTheme.cardCornerRadius,
-        offsetX: CGFloat = 3.5,
-        offsetY: CGFloat = 3.5,
-        borderWidth: CGFloat = 1.8,
+        isRaised: Bool = false,
         backgroundColor: Color? = nil
     ) -> some View {
-        modifier(NeoBrutalCardModifier(
+        modifier(TelemetryCardModifier(
             padding: padding,
             cornerRadius: cornerRadius,
-            offsetColor: offsetColor,
-            offsetX: offsetX,
-            offsetY: offsetY,
-            borderWidth: borderWidth,
+            isRaised: isRaised,
             backgroundColor: backgroundColor
         ))
     }
@@ -308,14 +378,35 @@ public extension View {
         cornerRadius: CGFloat = BrandTheme.cardCornerRadius,
         isRaised: Bool = false
     ) -> some View {
-        neoBrutalCard(
-            offsetColor: isRaised ? BrandTheme.shadowMint : BrandTheme.shadowBlack.opacity(0.85),
+        telemetryCard(
             padding: padding,
-            cornerRadius: cornerRadius
+            cornerRadius: cornerRadius,
+            isRaised: isRaised
+        )
+    }
+
+    func neoBrutalCard(
+        offsetColor: Color = Color.black,
+        padding: CGFloat = BrandTheme.cardPadding,
+        cornerRadius: CGFloat = BrandTheme.cardCornerRadius,
+        offsetX: CGFloat = 0,
+        offsetY: CGFloat = 0,
+        borderWidth: CGFloat = 0.5,
+        backgroundColor: Color? = nil
+    ) -> some View {
+        telemetryCard(
+            padding: padding,
+            cornerRadius: cornerRadius,
+            isRaised: false,
+            backgroundColor: backgroundColor
         )
     }
 
     func selectiveGlass<S: InsettableShape>(in shape: S) -> some View {
         modifier(LiquidGlassDockModifier(shape: shape))
+    }
+
+    func tactilePress(scale: CGFloat = 0.975) -> some View {
+        buttonStyle(PressStyle(scaleAmount: scale))
     }
 }

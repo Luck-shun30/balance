@@ -6,13 +6,17 @@ public struct ManualAdjustmentsSheet: View {
 
     @State private var selectedDate: Date = Date()
     @State private var selectedClass: AdjustableClass = .work
+    @State private var selectedCategory: String = "Deep Work"
     @State private var isAddition: Bool = true
     @State private var hours: Int = 0
-    @State private var minutes: Int = 20
-    @State private var reasonNote: String = ""
+    @State private var minutes: Int = 30
+    @State private var reasonNote: String = "Deep Work"
     @State private var editingAdjustmentID: UUID? = nil
     @State private var adjustmentPendingDelete: ManualAdjustment? = nil
     @State private var validationMessage: String? = nil
+
+    private let workCategories = ["Deep Work", "Meeting", "Offline Study", "Paper Notes", "Other Work"]
+    private let relaxCategories = ["Break / Nap", "Exercise", "Meditation", "Reading", "Other Relax"]
 
     public init() {}
 
@@ -20,15 +24,8 @@ public struct ManualAdjustmentsSheet: View {
         LocalCalendarDay(date: selectedDate, calendar: store.activeCalendar)
     }
 
-    private var daySummary: DayBreakdownSummary {
-        let dedup = UsageAggregationEngine.deduplicateBuckets(store.activeBuckets)
-        return UsageAggregationEngine.summarizeDay(
-            localDay: selectedLocalDay,
-            deduplicatedBuckets: dedup,
-            classifications: store.classificationMap,
-            adjustments: store.activeAdjustments,
-            calendar: store.activeCalendar
-        )
+    private var totalDurationMinutes: Int {
+        hours * 60 + minutes
     }
 
     public var body: some View {
@@ -36,78 +33,59 @@ public struct ManualAdjustmentsSheet: View {
             ZStack {
                 BrandTheme.canvasMidnight.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
-                        // Transparency Notice
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "doc.badge.plus")
-                                .foregroundStyle(BrandTheme.workGreen)
-                                .padding(.top, 2)
-                            Text("Manual adjustments correct imperfect source data (such as offline study or a background video). Source records are never overwritten and remain separately visible.")
-                                .font(.caption)
-                                .foregroundStyle(BrandTheme.textSecondary)
-                        }
-                        .graphiteCard(padding: 14)
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: BrandTheme.spacingLG) {
+                        // MARK: - Alarm-Clock Inspired Duration Picker Card
+                        timePickerAlarmCard
 
-                        // Undo Banner when available
-                        if let undoDesc = store.lastAdjustmentUndoDescription {
-                            HStack(spacing: 10) {
-                                Image(systemName: "arrow.uturn.backward.circle.fill")
-                                    .foregroundStyle(BrandTheme.workGreen)
-                                Text(undoDesc)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(BrandTheme.textPrimary)
-                                Spacer()
-                                Button("Undo") {
-                                    store.undoLastAdjustmentChange()
-                                }
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(BrandTheme.workGreen)
-                            }
-                            .padding(12)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(BrandTheme.raisedSurface)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(BrandTheme.workGreen.opacity(0.6), lineWidth: 1)
-                            )
+                        // MARK: - Classification & Direction Selectors
+                        controlsCard
+
+                        // MARK: - Log Action Button
+                        actionButton
+
+                        // MARK: - Existing Logged Records
+                        if !store.activeAdjustments.isEmpty {
+                            existingAdjustmentsList
                         }
 
-                        // Selected Date Source vs. Adjusted Summary Card
-                        selectedDayBreakdownCard
-
-                        // Add / Edit Adjustment Form
-                        adjustmentFormCard
-
-                        // Existing Adjustments List
-                        existingAdjustmentsList
+                        Spacer(minLength: 40)
                     }
                     .padding(.horizontal, BrandTheme.screenGutter)
-                    .padding(.vertical, BrandTheme.spacingMD)
+                    .padding(.top, BrandTheme.spacingMD)
                 }
             }
-            .navigationTitle("Manual Adjustments")
+            .navigationTitle(editingAdjustmentID == nil ? "Log Session" : "Edit Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if editingAdjustmentID != nil {
+                        Button("Cancel") {
+                            resetForm()
+                        }
+                        .font(BrandTheme.captionFont(size: 15, weight: .regular))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                    }
+                }
+
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") {
                         dismiss()
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(BrandTheme.textPrimary)
+                    .font(BrandTheme.displayFont(size: 15, weight: .semibold))
+                    .foregroundStyle(BrandTheme.accentBlue)
                 }
             }
             .alert(
-                "Delete Manual Adjustment?",
+                "Delete Record?",
                 isPresented: Binding(
                     get: { adjustmentPendingDelete != nil },
                     set: { if !$0 { adjustmentPendingDelete = nil } }
                 ),
                 presenting: adjustmentPendingDelete
             ) { item in
-                Button("Delete Adjustment", role: .destructive) {
+                Button("Delete", role: .destructive) {
+                    HapticManager.success()
                     store.deleteAdjustment(id: item.id)
                     adjustmentPendingDelete = nil
                 }
@@ -115,245 +93,325 @@ public struct ManualAdjustmentsSheet: View {
                     adjustmentPendingDelete = nil
                 }
             } message: { item in
-                Text("Delete \(item.classification.displayName) adjustment (\(DurationFormatting.signedHoursMinutes(minutes: item.signedMinutes))) on \(item.localDate.isoDateString)? Source data will remain intact.")
+                Text("Remove \(item.classification.displayName) (\(DurationFormatting.signedHoursMinutes(minutes: item.signedMinutes)))?")
             }
         }
     }
 
-    private var selectedDayBreakdownCard: some View {
-        let summary = daySummary
+    // MARK: - Alarm Clock Drum Wheel Duration Card
+    private var timePickerAlarmCard: some View {
+        VStack(spacing: 12) {
+            // Digital Readout Banner
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(isAddition ? "+" : "−")
+                    .font(BrandTheme.displayFont(size: 32, weight: .bold))
+                    .foregroundStyle(isAddition ? (selectedClass == .work ? BrandTheme.workGreen : BrandTheme.accentBlue) : BrandTheme.alertRed)
 
-        return VStack(alignment: .leading, spacing: BrandTheme.spacingMD) {
-            HStack {
-                Text("Source vs. Adjusted (\(selectedLocalDay.isoDateString))")
-                    .font(.headline.weight(.semibold))
+                Text(DurationFormatting.shortHoursMinutes(minutes: totalDurationMinutes))
+                    .font(BrandTheme.roundedMetricFont(size: 46, weight: .heavy))
                     .foregroundStyle(BrandTheme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Text("Ratio \(summary.ratioDisplay)")
-                    .font(.caption.weight(.bold).monospacedDigit())
-                    .foregroundStyle(BrandTheme.workGreen)
+                    .contentTransition(.numericText())
             }
+            .padding(.top, 4)
 
-            HStack(spacing: BrandTheme.spacingMD) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Work", systemImage: "briefcase.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(BrandTheme.workGreen)
-                    Text("Source: \(DurationFormatting.shortHoursMinutes(minutes: summary.rawSourceWorkMinutes))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Text("Adjustments: \(DurationFormatting.signedHoursMinutes(minutes: summary.manualWorkAdjustmentMinutes))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Text("Adjusted: \(DurationFormatting.shortHoursMinutes(minutes: summary.adjustedWorkMinutes))")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(BrandTheme.textPrimary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(BrandTheme.raisedSurface)
-                )
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Relax", systemImage: "cup.and.saucer.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(BrandTheme.relaxNeutral)
-                    Text("Source: \(DurationFormatting.shortHoursMinutes(minutes: summary.rawSourceRelaxMinutes))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Text("Adjustments: \(DurationFormatting.signedHoursMinutes(minutes: summary.manualRelaxAdjustmentMinutes))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Text("Adjusted: \(DurationFormatting.shortHoursMinutes(minutes: summary.adjustedRelaxMinutes))")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(BrandTheme.textPrimary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(BrandTheme.raisedSurface)
-                )
-            }
-
-            if summary.wasWorkClampedAtZero || summary.wasRelaxClampedAtZero {
-                Text("Note: Negative adjustments exceed source minutes on this day. Displayed total is clamped at 0m while preserving your signed adjustment record.")
-                    .font(.caption2)
-                    .foregroundStyle(BrandTheme.relaxNeutral)
-            }
-        }
-        .graphiteCard()
-    }
-
-    private var adjustmentFormCard: some View {
-        VStack(alignment: .leading, spacing: BrandTheme.spacingMD) {
-            HStack {
-                Text(editingAdjustmentID == nil ? "Add Manual Adjustment" : "Edit Manual Adjustment")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if editingAdjustmentID != nil {
-                    Button("Cancel Edit") {
-                        resetForm()
+            // Alarm-Clock Style Wheel Pickers
+            HStack(spacing: 0) {
+                // Hours Wheel
+                VStack(spacing: 2) {
+                    Picker("Hours", selection: $hours) {
+                        ForEach(0...12, id: \.self) { h in
+                            Text("\(h) h")
+                                .font(BrandTheme.roundedMetricFont(size: 22, weight: .semibold))
+                                .foregroundStyle(BrandTheme.textPrimary)
+                                .tag(h)
+                        }
                     }
-                    .font(.caption.weight(.semibold))
+                    .pickerStyle(.wheel)
+                    .frame(width: 90, height: 110)
+                    .clipped()
+                    .onChange(of: hours) { _, _ in
+                        HapticManager.rigidTick()
+                    }
+                }
+
+                Text(":")
+                    .font(BrandTheme.roundedMetricFont(size: 26, weight: .bold))
                     .foregroundStyle(BrandTheme.textSecondary)
+                    .padding(.horizontal, 8)
+
+                // Minutes Wheel
+                VStack(spacing: 2) {
+                    Picker("Minutes", selection: $minutes) {
+                        ForEach(Array(stride(from: 0, through: 55, by: 5)), id: \.self) { m in
+                            Text(String(format: "%02d m", m))
+                                .font(BrandTheme.roundedMetricFont(size: 22, weight: .semibold))
+                                .foregroundStyle(BrandTheme.textPrimary)
+                                .tag(m)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(width: 90, height: 110)
+                    .clipped()
+                    .onChange(of: minutes) { _, _ in
+                        HapticManager.rigidTick()
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .frame(maxWidth: .infinity)
+        .telemetryCard(padding: 18, cornerRadius: 24)
+    }
+
+    // MARK: - Category & Direction Selectors
+    private var controlsCard: some View {
+        VStack(spacing: 16) {
+            // Category Selector (Work vs Relax)
+            HStack(spacing: 12) {
+                categoryButton(
+                    title: "WORK",
+                    icon: "briefcase.fill",
+                    color: BrandTheme.workGreen,
+                    isSelected: selectedClass == .work
+                ) {
+                    HapticManager.selection()
+                    selectedClass = .work
+                    if !workCategories.contains(selectedCategory) {
+                        selectedCategory = workCategories[0]
+                        reasonNote = workCategories[0]
+                    }
+                }
+
+                categoryButton(
+                    title: "RELAX",
+                    icon: "cup.and.saucer.fill",
+                    color: BrandTheme.alertRed,
+                    isSelected: selectedClass == .relax
+                ) {
+                    HapticManager.selection()
+                    selectedClass = .relax
+                    if !relaxCategories.contains(selectedCategory) {
+                        selectedCategory = relaxCategories[0]
+                        reasonNote = relaxCategories[0]
+                    }
                 }
             }
 
-            DatePicker(
-                "Date",
-                selection: $selectedDate,
-                displayedComponents: [.date]
+            // Specific Sub-Category Pills
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    let categories = selectedClass == .work ? workCategories : relaxCategories
+                    ForEach(categories, id: \.self) { cat in
+                        let isSelected = (selectedCategory == cat)
+                        Button {
+                            HapticManager.selection()
+                            selectedCategory = cat
+                            reasonNote = cat
+                        } label: {
+                            Text(cat)
+                                .font(BrandTheme.captionFont(size: 12, weight: isSelected ? .bold : .medium))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .foregroundStyle(isSelected ? Color.white : BrandTheme.textSecondary)
+                                .background(
+                                    Capsule().fill(
+                                        isSelected
+                                            ? (selectedClass == .work ? BrandTheme.workGreen : BrandTheme.alertRed)
+                                            : BrandTheme.raisedSurface
+                                    )
+                                )
+                                .overlay(
+                                    Capsule().strokeBorder(
+                                        isSelected ? Color.white.opacity(0.2) : BrandTheme.cardBorder,
+                                        lineWidth: 0.5
+                                    )
+                                )
+                        }
+                        .buttonStyle(PressStyle(scaleAmount: 0.95))
+                    }
+                }
+            }
+
+            // Direction (Add vs Subtract)
+            Picker("Direction", selection: $isAddition) {
+                Text("Add Time (+)").tag(true)
+                Text("Subtract Time (−)").tag(false)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: isAddition) { _, _ in
+                HapticManager.selection()
+            }
+
+            // Clock-Inspired Session Date & Time Row
+            HStack(spacing: 12) {
+                Image(systemName: "clock.badge.checkmark")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(BrandTheme.accentBlue)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("SESSION DATE")
+                        .font(BrandTheme.secondaryFont(size: 10, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(BrandTheme.textSecondary)
+
+                    Text(selectedDate.formatted(date: .abbreviated, time: .omitted))
+                        .font(BrandTheme.displayFont(size: 14, weight: .bold))
+                        .foregroundStyle(BrandTheme.textPrimary)
+                }
+
+                Spacer()
+
+                DatePicker(
+                    "",
+                    selection: $selectedDate,
+                    displayedComponents: [.date]
+                )
+                .labelsHidden()
+                .colorScheme(.dark)
+            }
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(BrandTheme.raisedSurface)
             )
-            .font(.subheadline)
-            .foregroundStyle(BrandTheme.textPrimary)
-            .colorScheme(.dark)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5)
+            )
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Category Class")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(BrandTheme.textSecondary)
-                Picker("Class", selection: $selectedClass) {
-                    ForEach(AdjustableClass.allCases) { cls in
-                        Text(cls.displayName).tag(cls)
-                    }
-                }
-                .pickerStyle(.segmented)
+            // Optional Note
+            TextField("Note (optional)", text: $reasonNote)
+                .font(BrandTheme.captionFont(size: 14))
+                .padding(12)
+                .foregroundStyle(BrandTheme.textPrimary)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(BrandTheme.raisedSurface)
+                )
+        }
+        .telemetryCard(padding: 18, cornerRadius: 24)
+    }
+
+    private func categoryButton(title: String, icon: String, color: Color, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .bold))
+                Text(title)
+                    .font(BrandTheme.telemetryFont(size: 13, weight: .bold))
             }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .foregroundStyle(isSelected ? Color.white : BrandTheme.textSecondary)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(isSelected ? color : BrandTheme.raisedSurface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(isSelected ? Color.white.opacity(0.18) : BrandTheme.cardBorder, lineWidth: 0.5)
+            )
+        }
+        .buttonStyle(PressStyle(scaleAmount: 0.96))
+    }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Direction")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(BrandTheme.textSecondary)
-                Picker("Direction", selection: $isAddition) {
-                    Text("Add Time (+)").tag(true)
-                    Text("Subtract Time (−)").tag(false)
-                }
-                .pickerStyle(.segmented)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Stepper("Hours: \(hours)h", value: $hours, in: 0...10)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(BrandTheme.textPrimary)
-                Stepper("Minutes: \(minutes)m", value: $minutes, in: 0...55, step: 5)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(BrandTheme.textPrimary)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Reason Note")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(BrandTheme.textSecondary)
-                TextField("e.g. Offline reading, whiteboard session, background audio…", text: $reasonNote)
-                    .padding(12)
-                    .foregroundStyle(BrandTheme.textPrimary)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(BrandTheme.raisedSurface)
-                    )
-            }
-
+    // MARK: - Action Button
+    private var actionButton: some View {
+        VStack(spacing: 8) {
             if let validationMessage {
                 Text(validationMessage)
-                    .font(.caption)
+                    .font(BrandTheme.captionFont(size: 12, weight: .semibold))
                     .foregroundStyle(BrandTheme.alertRed)
             }
 
             Button {
                 saveAdjustment()
             } label: {
-                Text(editingAdjustmentID == nil ? "Save Adjustment" : "Update Adjustment")
-                    .font(.subheadline.weight(.bold))
+                Text(editingAdjustmentID == nil ? "Log Session" : "Update Record")
+                    .font(BrandTheme.displayFont(size: 16, weight: .bold))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(BrandTheme.midnightFixed)
-                    .background(
-                        RoundedRectangle(cornerRadius: BrandTheme.controlCornerRadius, style: .continuous)
-                            .fill(BrandTheme.workGreen)
-                    )
+                    .padding(.vertical, 14)
+                    .foregroundStyle(Color.white)
+                    .background(Capsule().fill(BrandTheme.accentBlue))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressStyle(scaleAmount: 0.96))
         }
-        .graphiteCard()
     }
 
+    // MARK: - Existing Logged Records
     private var existingAdjustmentsList: some View {
-        VStack(alignment: .leading, spacing: BrandTheme.spacingSM) {
-            Text("Recorded Adjustments (\(store.activeAdjustments.count))")
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(BrandTheme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Logged Records")
+                .font(BrandTheme.displayFont(size: 14, weight: .bold))
+                .tracking(0.5)
+                .foregroundStyle(BrandTheme.textSecondary)
+                .padding(.top, 4)
 
-            if store.activeAdjustments.isEmpty {
-                Text("No manual adjustments recorded in this data mode yet.")
-                    .font(.caption)
-                    .foregroundStyle(BrandTheme.textSecondary)
-                    .padding(.vertical, 8)
-            } else {
+            VStack(spacing: 8) {
                 ForEach(store.activeAdjustments) { item in
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: item.classification.symbolName)
-                            .font(.subheadline)
-                            .foregroundStyle(item.classification == .work ? BrandTheme.workGreen : BrandTheme.relaxNeutral)
+                    let isWork = item.classification == .work
+                    HStack(spacing: 12) {
+                        Image(systemName: isWork ? "briefcase.fill" : "cup.and.saucer.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(isWork ? BrandTheme.workGreen : BrandTheme.alertRed)
                             .frame(width: 32, height: 32)
                             .background(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(BrandTheme.raisedSurface)
+                                    .fill(isWork ? BrandTheme.workGreen.opacity(0.12) : BrandTheme.alertRed.opacity(0.12))
                             )
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text("\(item.classification.displayName) \(DurationFormatting.signedHoursMinutes(minutes: item.signedMinutes))")
-                                    .font(.subheadline.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(BrandTheme.textPrimary)
-                                Spacer()
-                                Text(item.localDate.isoDateString)
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(BrandTheme.textSecondary)
-                            }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(DurationFormatting.signedHoursMinutes(minutes: item.signedMinutes))
+                                .font(BrandTheme.roundedMetricFont(size: 15, weight: .bold))
+                                .foregroundStyle(BrandTheme.textPrimary)
 
-                            Text(item.reason)
-                                .font(.caption)
+                            Text(item.reason.isEmpty ? item.classification.displayName : item.reason)
+                                .font(BrandTheme.captionFont(size: 12, weight: .regular))
                                 .foregroundStyle(BrandTheme.textSecondary)
+                                .lineLimit(1)
+                        }
 
-                            HStack(spacing: 16) {
-                                Button {
-                                    loadForEditing(item)
-                                } label: {
-                                    Label("Edit", systemImage: "pencil")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(BrandTheme.workGreen)
-                                }
-                                .buttonStyle(.plain)
+                        Spacer()
 
-                                Button(role: .destructive) {
-                                    adjustmentPendingDelete = item
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(BrandTheme.alertRed)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            .padding(.top, 2)
+                        Button {
+                            HapticManager.selection()
+                            loadForEditing(item)
+                        } label: {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(BrandTheme.accentBlue)
+                                .frame(width: 30, height: 30)
+                        }
+
+                        Button {
+                            HapticManager.mediumImpact()
+                            adjustmentPendingDelete = item
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(BrandTheme.alertRed)
+                                .frame(width: 30, height: 30)
                         }
                     }
-                    .graphiteCard(padding: 12, cornerRadius: 16)
+                    .padding(12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(BrandTheme.surfaceGraphite)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5)
+                    )
                 }
             }
         }
     }
 
+    // MARK: - Helpers
     private func saveAdjustment() {
         let totalMinutes = hours * 60 + minutes
-        guard totalMinutes > 0 else {
-            validationMessage = "Enter a duration of at least 5 minutes."
+        guard totalMinutes >= 5 else {
+            validationMessage = "Enter at least 5 minutes."
             return
         }
         let cleanedReason = reasonNote.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -367,8 +425,10 @@ public struct ManualAdjustmentsSheet: View {
             signedDurationSeconds: signedSeconds,
             reason: effectiveReason
         )
+        HapticManager.success()
         store.addOrUpdateAdjustment(record)
         resetForm()
+        dismiss()
     }
 
     private func loadForEditing(_ item: ManualAdjustment) {
@@ -380,14 +440,18 @@ public struct ManualAdjustmentsSheet: View {
         hours = absMins / 60
         minutes = (absMins % 60 / 5) * 5
         reasonNote = item.reason
+        if workCategories.contains(item.reason) || relaxCategories.contains(item.reason) {
+            selectedCategory = item.reason
+        }
         validationMessage = nil
     }
 
     private func resetForm() {
         editingAdjustmentID = nil
         hours = 0
-        minutes = 20
-        reasonNote = ""
+        minutes = 30
+        selectedCategory = selectedClass == .work ? "Deep Work" : "Break / Nap"
+        reasonNote = selectedCategory
         validationMessage = nil
     }
 }

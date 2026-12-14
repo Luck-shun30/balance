@@ -23,7 +23,7 @@ public struct WorkRelaxSmallWidgetView: View {
                     .tracking(1.0)
                     .foregroundStyle(BrandTheme.textSecondary)
                 Spacer()
-                if snapshot.isStale {
+                if snapshot.showsStaleBadge {
                     Text("STALE")
                         .font(BrandTheme.captionFont(size: 8, weight: .bold))
                         .foregroundStyle(BrandTheme.relaxNeutral)
@@ -33,7 +33,7 @@ public struct WorkRelaxSmallWidgetView: View {
                 } else {
                     Image(systemName: "sparkle")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(BrandTheme.workGreen)
+                        .foregroundStyle(BrandTheme.accentBlue)
                 }
             }
 
@@ -72,10 +72,14 @@ public struct WorkRelaxSmallWidgetView: View {
                 Label(DurationFormatting.shortHoursMinutes(minutes: snapshot.workMinutes), systemImage: "briefcase.fill")
                     .font(BrandTheme.captionFont(size: 10, weight: .semibold).monospacedDigit())
                     .foregroundStyle(BrandTheme.workGreen)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Spacer()
                 Label(DurationFormatting.shortHoursMinutes(minutes: snapshot.relaxMinutes), systemImage: "cup.and.saucer.fill")
                     .font(BrandTheme.captionFont(size: 10, weight: .semibold).monospacedDigit())
                     .foregroundStyle(BrandTheme.relaxNeutral)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
         }
         .padding(14)
@@ -83,7 +87,7 @@ public struct WorkRelaxSmallWidgetView: View {
         .background(BrandTheme.surfaceGraphite)
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(BrandTheme.cardBorder, lineWidth: 1.5)
+                .strokeBorder(BrandTheme.cardBorder, lineWidth: 0.8)
         )
     }
 }
@@ -119,7 +123,7 @@ public struct WorkRelaxMediumWidgetView: View {
                 Spacer()
                 Image(systemName: "sparkle")
                     .font(.caption2)
-                    .foregroundStyle(BrandTheme.workGreen)
+                    .foregroundStyle(BrandTheme.accentBlue)
             }
 
             HStack(alignment: .center, spacing: 18) {
@@ -207,12 +211,12 @@ public struct WorkRelaxMediumWidgetView: View {
         .background(BrandTheme.surfaceGraphite)
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(BrandTheme.cardBorder, lineWidth: 1.5)
+                .strokeBorder(BrandTheme.cardBorder, lineWidth: 0.8)
         )
     }
 
     private var updatedLabelText: String {
-        guard let date = snapshot.lastUpdatedAt else { return "Updated" }
+        guard let date = snapshot.lastUpdatedAt else { return "No data yet" }
         let formatter = DateFormatter()
         formatter.timeStyle = .short
         formatter.dateStyle = .none
@@ -248,7 +252,7 @@ public struct WorkRelaxLargeWidgetView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "sparkle")
                         .font(.caption2)
-                        .foregroundStyle(BrandTheme.workGreen)
+                        .foregroundStyle(BrandTheme.accentBlue)
                     Text(snapshot.todayDateLabel)
                         .font(BrandTheme.captionFont(size: 11, weight: .medium))
                         .foregroundStyle(BrandTheme.textSecondary)
@@ -330,7 +334,7 @@ public struct WorkRelaxLargeWidgetView: View {
                 Spacer()
 
                 HStack(spacing: 4) {
-                    Image(systemName: snapshot.isStale ? "clock.badge.exclamationmark" : "clock")
+                    Image(systemName: snapshot.showsStaleBadge ? "clock.badge.exclamationmark" : "clock")
                         .font(.system(size: 9))
                     Text(updatedLabelText)
                         .font(BrandTheme.captionFont(size: 10, weight: .regular).monospacedDigit())
@@ -343,16 +347,16 @@ public struct WorkRelaxLargeWidgetView: View {
         .background(BrandTheme.surfaceGraphite)
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(BrandTheme.cardBorder, lineWidth: 1.5)
+                .strokeBorder(BrandTheme.cardBorder, lineWidth: 0.8)
         )
     }
 
     private var updatedLabelText: String {
-        guard let date = snapshot.lastUpdatedAt else { return "Updated" }
+        guard let date = snapshot.lastUpdatedAt else { return "No data yet" }
         let formatter = DateFormatter()
         formatter.timeStyle = .short
         formatter.dateStyle = .none
         let t = formatter.string(from: date)
-        return snapshot.isStale ? "Stale • \(t)" : "Updated \(t)"
+        return snapshot.showsStaleBadge ? "Stale • \(t)" : "Updated \(t)"
     }
 }

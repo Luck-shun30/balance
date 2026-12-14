@@ -15,7 +15,7 @@ public enum AppCategoryClass: String, Codable, CaseIterable, Identifiable, Senda
         switch self {
         case .work: return "Work"
         case .relax: return "Relax"
-        case .unclassified: return "Unclassified"
+        case .unclassified: return "Other"
         case .excluded: return "Excluded"
         }
     }
@@ -24,7 +24,7 @@ public enum AppCategoryClass: String, Codable, CaseIterable, Identifiable, Senda
         switch self {
         case .work: return "Intentional focus, creation, or study apps. Included in Work total."
         case .relax: return "Leisure, entertainment, or rest apps. Included in Relax total."
-        case .unclassified: return "Not yet assigned. Kept visible and excluded from the ratio."
+        case .unclassified: return "Other activity tracked in Screen Time and excluded from the ratio."
         case .excluded: return "System utilities or tools omitted from all totals and ratios."
         }
     }
@@ -34,7 +34,7 @@ public enum AppCategoryClass: String, Codable, CaseIterable, Identifiable, Senda
         switch self {
         case .work: return "briefcase.fill"
         case .relax: return "cup.and.saucer.fill"
-        case .unclassified: return "questionmark.square.dashed"
+        case .unclassified: return "square.grid.2x2.fill"
         case .excluded: return "eye.slash"
         }
     }
@@ -43,7 +43,7 @@ public enum AppCategoryClass: String, Codable, CaseIterable, Identifiable, Senda
         switch self {
         case .work: return "WORK"
         case .relax: return "RELAX"
-        case .unclassified: return "UNCLASSIFIED"
+        case .unclassified: return "OTHER"
         case .excluded: return "EXCLUDED"
         }
     }
@@ -171,8 +171,21 @@ public struct AppClassification: Identifiable, Codable, Equatable, Hashable, Sen
     public var categoryName: String
     public var symbolName: String
     public var isSystemToken: Bool
+    public var deviceName: String
+    public var deviceIcon: String
+    /// Optional share of this app's time that counts as Work (0...100).
+    /// `nil` keeps the plain Work/Relax classification.
+    public var workSplitPercent: Double?
 
     public var id: String { stableTokenID }
+
+    public var isWebsite: Bool {
+        stableTokenID.contains("web.") || displayName.contains(".com") || displayName.contains(".org") || displayName.contains(".net") || displayName.contains(".io")
+    }
+
+    public var deviceBadge: String {
+        deviceName
+    }
 
     public init(
         stableTokenID: String,
@@ -181,7 +194,10 @@ public struct AppClassification: Identifiable, Codable, Equatable, Hashable, Sen
         displayName: String,
         categoryName: String,
         symbolName: String = "app.fill",
-        isSystemToken: Bool = false
+        isSystemToken: Bool = false,
+        deviceName: String? = nil,
+        deviceIcon: String? = nil,
+        workSplitPercent: Double? = nil
     ) {
         self.stableTokenID = stableTokenID
         self.classification = classification
@@ -190,6 +206,41 @@ public struct AppClassification: Identifiable, Codable, Equatable, Hashable, Sen
         self.categoryName = categoryName
         self.symbolName = symbolName
         self.isSystemToken = isSystemToken
+        self.workSplitPercent = workSplitPercent
+
+        let isWeb = stableTokenID.contains("web.") || displayName.contains(".com") || displayName.contains(".org")
+        self.deviceName = deviceName ?? (isWeb ? "Web" : "iPhone")
+        self.deviceIcon = deviceIcon ?? (isWeb ? "globe" : "iphone")
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.stableTokenID = try container.decode(String.self, forKey: .stableTokenID)
+        self.classification = try container.decode(AppCategoryClass.self, forKey: .classification)
+        self.editedAt = (try? container.decode(Date.self, forKey: .editedAt)) ?? Date()
+        self.displayName = try container.decode(String.self, forKey: .displayName)
+        self.categoryName = (try? container.decode(String.self, forKey: .categoryName)) ?? ""
+        self.symbolName = (try? container.decode(String.self, forKey: .symbolName)) ?? "app.fill"
+        self.isSystemToken = (try? container.decode(Bool.self, forKey: .isSystemToken)) ?? false
+        self.workSplitPercent = try? container.decode(Double.self, forKey: .workSplitPercent)
+
+        let isWeb = stableTokenID.contains("web.") || displayName.contains(".com") || displayName.contains(".org")
+        let defaultDevice = isWeb ? "Web" : "iPhone"
+        let defaultIcon = isWeb ? "globe" : "iphone"
+
+        let decodedDevice = try? container.decode(String.self, forKey: .deviceName)
+        if let decodedDevice, !decodedDevice.contains("MacBook") && !decodedDevice.contains("iPad") && !decodedDevice.contains("16 Pro") {
+            self.deviceName = decodedDevice
+        } else {
+            self.deviceName = defaultDevice
+        }
+
+        let decodedIcon = try? container.decode(String.self, forKey: .deviceIcon)
+        if let decodedIcon, decodedIcon != "laptopcomputer" && decodedIcon != "ipad" {
+            self.deviceIcon = decodedIcon
+        } else {
+            self.deviceIcon = defaultIcon
+        }
     }
 }
 
@@ -305,6 +356,15 @@ public enum GoalType: String, Codable, CaseIterable, Identifiable, Sendable {
         case .dailyWorkTarget: return "Daily Work Target"
         case .dailyRelaxCeiling: return "Daily Relax Limit"
         case .workToRelaxRatioRange: return "Work / Relax Ratio Range"
+        }
+    }
+
+    /// Short label for compact tabs and segmented controls.
+    public var shortTitle: String {
+        switch self {
+        case .dailyWorkTarget: return "Work"
+        case .dailyRelaxCeiling: return "Relax"
+        case .workToRelaxRatioRange: return "Ratio"
         }
     }
 
@@ -674,6 +734,74 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.hourlySplits = hourlySplits
         self.sevenDaySplits = sevenDaySplits
     }
+
+    public static let sample = WidgetSnapshot(
+        generatedAt: Date(),
+        lastUpdatedAt: Date(),
+        isStale: false,
+        hasRefreshError: false,
+        permissionState: .authorized,
+        dataSource: .sampleData,
+        privacyMode: .full,
+        rangePreference: .todayHourly,
+        todayDateLabel: "Today",
+        workMinutes: 144, // 2h 24m
+        relaxMinutes: 60,  // 1h 00m
+        unclassifiedMinutes: 18,
+        ratioFormatted: "2.4 : 1",
+        ratioSubtitle: "Focus to Rest Rhythm",
+        goalHeadline: "Daily Work Target",
+        goalDetail: "42m left to reach 3h 06m target",
+        goalProgressFraction: 0.84,
+        isOverGoalWarning: false,
+        hourlySplits: [
+            WidgetCompactBucket(id: "h8", label: "8a", workMinutes: 30, relaxMinutes: 0),
+            WidgetCompactBucket(id: "h9", label: "9a", workMinutes: 28, relaxMinutes: 12),
+            WidgetCompactBucket(id: "h10", label: "10a", workMinutes: 32, relaxMinutes: 0),
+            WidgetCompactBucket(id: "h11", label: "11a", workMinutes: 21, relaxMinutes: 0),
+            WidgetCompactBucket(id: "h12", label: "12p", workMinutes: 0, relaxMinutes: 36),
+            WidgetCompactBucket(id: "h13", label: "1p", workMinutes: 0, relaxMinutes: 0),
+            WidgetCompactBucket(id: "h14", label: "2p", workMinutes: 18, relaxMinutes: 0),
+            WidgetCompactBucket(id: "h18", label: "6p", workMinutes: 0, relaxMinutes: 18),
+            WidgetCompactBucket(id: "h20", label: "8p", workMinutes: 0, relaxMinutes: 12)
+        ],
+        sevenDaySplits: [
+            WidgetCompactBucket(id: "d1", label: "M", workMinutes: 144, relaxMinutes: 60),
+            WidgetCompactBucket(id: "d2", label: "T", workMinutes: 156, relaxMinutes: 65),
+            WidgetCompactBucket(id: "d3", label: "W", workMinutes: 138, relaxMinutes: 58),
+            WidgetCompactBucket(id: "d4", label: "T", workMinutes: 162, relaxMinutes: 70),
+            WidgetCompactBucket(id: "d5", label: "F", workMinutes: 140, relaxMinutes: 62),
+            WidgetCompactBucket(id: "d6", label: "S", workMinutes: 80, relaxMinutes: 110),
+            WidgetCompactBucket(id: "d7", label: "S", workMinutes: 144, relaxMinutes: 60)
+        ]
+    )
+
+    /// Stale at render time: a snapshot written on an earlier day is not today's ratio,
+    /// even before the app has a chance to rewrite it.
+    public var showsStaleBadge: Bool {
+        guard workMinutes + relaxMinutes > 0 else { return false }
+        if isStale { return true }
+        guard let lastUpdatedAt else { return false }
+        return !Calendar.current.isDateInToday(lastUpdatedAt)
+    }
+
+    /// Honest empty state for the widget and its in-app preview. Never demo numbers.
+    public static let empty = WidgetSnapshot(
+        lastUpdatedAt: nil,
+        permissionState: .notDetermined,
+        dataSource: .manualOnly,
+        todayDateLabel: "Today",
+        workMinutes: 0,
+        relaxMinutes: 0,
+        unclassifiedMinutes: 0,
+        ratioFormatted: "—",
+        ratioSubtitle: "No activity yet.",
+        goalHeadline: nil,
+        goalDetail: nil,
+        goalProgressFraction: nil,
+        hourlySplits: [],
+        sevenDaySplits: []
+    )
 }
 
 // MARK: - Formatting Utilities

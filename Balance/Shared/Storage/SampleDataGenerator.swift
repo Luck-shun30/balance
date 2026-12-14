@@ -3,117 +3,232 @@ import Foundation
 public enum SampleDataGenerator {
     public static func defaultAppClassifications(referenceDate: Date = Date()) -> [AppClassification] {
         [
+            // Top Work Apps & Websites
             AppClassification(
-                stableTokenID: "token.app.code_editor",
+                stableTokenID: "com.apple.dt.Xcode",
                 classification: .work,
                 editedAt: referenceDate,
-                displayName: "Code & Terminal",
+                displayName: "Xcode",
                 categoryName: "Developer Tools",
-                symbolName: "chevron.left.forwardslash.chevron.right"
+                symbolName: "hammer.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
             ),
             AppClassification(
-                stableTokenID: "token.app.task_tracker",
+                stableTokenID: "web.github.com",
                 classification: .work,
                 editedAt: referenceDate,
-                displayName: "Project Planner",
-                categoryName: "Productivity",
-                symbolName: "checklist"
+                displayName: "github.com",
+                categoryName: "Code Repository",
+                symbolName: "chevron.left.forwardslash.chevron.right",
+                deviceName: "Web",
+                deviceIcon: "globe"
             ),
             AppClassification(
-                stableTokenID: "token.app.documents",
+                stableTokenID: "com.tinyspeck.slackmacgap",
                 classification: .work,
                 editedAt: referenceDate,
-                displayName: "Documents & Notes",
-                categoryName: "Productivity",
-                symbolName: "doc.text.fill"
+                displayName: "Slack",
+                categoryName: "Team Chat",
+                symbolName: "message.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
             ),
             AppClassification(
-                stableTokenID: "token.app.team_chat",
+                stableTokenID: "com.microsoft.VSCode",
                 classification: .work,
                 editedAt: referenceDate,
-                displayName: "Team Chat",
-                categoryName: "Business",
-                symbolName: "bubble.left.and.bubble.right.fill"
+                displayName: "VS Code",
+                categoryName: "Code Editor",
+                symbolName: "curlybraces",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
             ),
             AppClassification(
-                stableTokenID: "token.app.design_studio",
+                stableTokenID: "com.apple.Terminal",
                 classification: .work,
                 editedAt: referenceDate,
-                displayName: "Design Studio",
-                categoryName: "Creative",
-                symbolName: "paintbrush.pointed.fill"
+                displayName: "Terminal",
+                categoryName: "Shell",
+                symbolName: "apple.terminal",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
             ),
             AppClassification(
-                stableTokenID: "token.app.video_stream",
+                stableTokenID: "web.chatgpt.com",
+                classification: .work,
+                editedAt: referenceDate,
+                displayName: "chatgpt.com",
+                categoryName: "AI Research",
+                symbolName: "sparkles",
+                deviceName: "Web",
+                deviceIcon: "globe"
+            ),
+            AppClassification(
+                stableTokenID: "com.figma.Desktop",
+                classification: .work,
+                editedAt: referenceDate,
+                displayName: "Figma",
+                categoryName: "Product Design",
+                symbolName: "pencil.and.outline",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
+            ),
+            AppClassification(
+                stableTokenID: "notion.id",
+                classification: .work,
+                editedAt: referenceDate,
+                displayName: "Notion",
+                categoryName: "Workspace & Notes",
+                symbolName: "doc.text.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
+            ),
+            AppClassification(
+                stableTokenID: "web.google.docs",
+                classification: .work,
+                editedAt: referenceDate,
+                displayName: "docs.google.com",
+                categoryName: "Documents",
+                symbolName: "doc.plaintext.fill",
+                deviceName: "Web",
+                deviceIcon: "globe"
+            ),
+            AppClassification(
+                stableTokenID: "com.apple.mobilemail",
+                classification: .work,
+                editedAt: referenceDate,
+                displayName: "Mail",
+                categoryName: "Email",
+                symbolName: "envelope.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
+            ),
+
+            // Top Relax Apps & Websites
+            AppClassification(
+                stableTokenID: "com.google.ios.youtube",
                 classification: .relax,
                 editedAt: referenceDate,
-                displayName: "Video Streaming",
-                categoryName: "Entertainment",
-                symbolName: "play.rectangle.fill"
+                displayName: "YouTube",
+                categoryName: "Video Streaming",
+                symbolName: "play.rectangle.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
             ),
             AppClassification(
-                stableTokenID: "token.app.community_feed",
+                stableTokenID: "web.youtube.com",
                 classification: .relax,
                 editedAt: referenceDate,
-                displayName: "Social Feed",
+                displayName: "youtube.com",
+                categoryName: "Web Video",
+                symbolName: "play.circle.fill",
+                deviceName: "Web",
+                deviceIcon: "globe"
+            ),
+            AppClassification(
+                stableTokenID: "com.burbn.instagram",
+                classification: .relax,
+                editedAt: referenceDate,
+                displayName: "Instagram",
+                categoryName: "Social Media",
+                symbolName: "camera.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
+            ),
+            AppClassification(
+                stableTokenID: "web.reddit.com",
+                classification: .relax,
+                editedAt: referenceDate,
+                displayName: "reddit.com",
                 categoryName: "Community",
-                symbolName: "text.bubble.fill"
+                symbolName: "bubble.left.and.text.bubble.right.fill",
+                deviceName: "Web",
+                deviceIcon: "globe"
             ),
             AppClassification(
-                stableTokenID: "token.app.photo_feed",
+                stableTokenID: "com.apple.mobilesafari",
                 classification: .relax,
                 editedAt: referenceDate,
-                displayName: "Photo & Stories",
+                displayName: "Safari",
+                categoryName: "Web Browsing",
+                symbolName: "safari.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
+            ),
+            AppClassification(
+                stableTokenID: "com.spotify.client",
+                classification: .relax,
+                editedAt: referenceDate,
+                displayName: "Spotify",
+                categoryName: "Music",
+                symbolName: "waveform",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
+            ),
+            AppClassification(
+                stableTokenID: "com.netflix.Netflix",
+                classification: .relax,
+                editedAt: referenceDate,
+                displayName: "Netflix",
+                categoryName: "Entertainment",
+                symbolName: "popcorn.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
+            ),
+            AppClassification(
+                stableTokenID: "com.atebits.Tweetie2",
+                classification: .relax,
+                editedAt: referenceDate,
+                displayName: "X (Twitter)",
                 categoryName: "Social",
-                symbolName: "photo.stack.fill"
+                symbolName: "bubble.middle.bottom.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
             ),
             AppClassification(
-                stableTokenID: "token.app.strategy_game",
+                stableTokenID: "com.zhiliaoapp.musically",
                 classification: .relax,
                 editedAt: referenceDate,
-                displayName: "Strategy & Games",
-                categoryName: "Games",
-                symbolName: "crown.fill"
+                displayName: "TikTok",
+                categoryName: "Short Video",
+                symbolName: "music.note",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
             ),
             AppClassification(
-                stableTokenID: "token.app.web_reader",
-                classification: .unclassified,
+                stableTokenID: "com.apple.iBooks",
+                classification: .relax,
                 editedAt: referenceDate,
-                displayName: "Browser & Reading",
-                categoryName: "Web",
-                symbolName: "globe"
+                displayName: "Apple Books",
+                categoryName: "Reading",
+                symbolName: "book.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
             ),
+
+            // Communication / Unclassified
             AppClassification(
-                stableTokenID: "token.app.podcasts",
-                classification: .unclassified,
-                editedAt: referenceDate,
-                displayName: "Audio & Podcasts",
-                categoryName: "Audio",
-                symbolName: "waveform"
-            ),
-            AppClassification(
-                stableTokenID: "token.app.messages",
+                stableTokenID: "com.apple.MobileSMS",
                 classification: .unclassified,
                 editedAt: referenceDate,
                 displayName: "Messages",
                 categoryName: "Communication",
-                symbolName: "message.fill"
+                symbolName: "message.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
             ),
+
+            // Utilities / Excluded
             AppClassification(
-                stableTokenID: "token.app.maps",
+                stableTokenID: "com.apple.Maps",
                 classification: .excluded,
                 editedAt: referenceDate,
-                displayName: "Maps & Navigation",
+                displayName: "Maps",
                 categoryName: "Navigation",
-                symbolName: "map.fill"
-            ),
-            AppClassification(
-                stableTokenID: "token.app.authenticator",
-                classification: .excluded,
-                editedAt: referenceDate,
-                displayName: "Security & Passwords",
-                categoryName: "Utilities",
-                symbolName: "lock.fill"
+                symbolName: "map.fill",
+                deviceName: "iPhone",
+                deviceIcon: "iphone"
             )
         ]
     }
@@ -208,24 +323,24 @@ public enum SampleDataGenerator {
         // Total Unclassified = 36m (2160s)
         // Total Excluded = 12m (720s)
         let todaySchedule: [(hour: Int, token: String, minutes: Int)] = [
-            (8, "token.app.linear", 18),
-            (8, "token.app.slack", 12),
-            (9, "token.app.notion", 28),
-            (9, "token.app.safari_reading", 12),
-            (10, "token.app.xcode", 32),
-            (11, "token.app.figma", 21),
-            (12, "token.app.youtube", 22),
-            (12, "token.app.reddit", 14),
-            (13, "token.app.messages", 14),
-            (14, "token.app.notion", 18),
-            (15, "token.app.podcasts", 10),
-            (16, "token.app.Maps", 12),
-            (18, "token.app.instagram", 18),
-            (20, "token.app.chess", 12)
+            (8, "web.github.com", 18),
+            (8, "com.tinyspeck.slackmacgap", 12),
+            (9, "notion.id", 28),
+            (9, "com.apple.mobilesafari", 12),
+            (10, "com.apple.dt.Xcode", 32),
+            (11, "com.figma.Desktop", 21),
+            (12, "com.google.ios.youtube", 22),
+            (12, "web.reddit.com", 14),
+            (13, "com.apple.MobileSMS", 14),
+            (14, "web.chatgpt.com", 18),
+            (15, "com.apple.iBooks", 10),
+            (16, "com.apple.Maps", 12),
+            (18, "com.burbn.instagram", 18),
+            (20, "com.spotify.client", 12)
         ]
 
         for (idx, item) in todaySchedule.enumerated() {
-            let tokenFixed = item.token == "token.app.Maps" ? "token.app.maps" : item.token
+            let tokenFixed = item.token
             if let hourStart = calendar.date(byAdding: .hour, value: item.hour, to: todayStart) {
                 let end = hourStart.addingTimeInterval(TimeInterval(item.minutes * 60))
                 buckets.append(
@@ -244,9 +359,9 @@ public enum SampleDataGenerator {
         }
 
         // 2. Historical daily buckets for past 400 days (days -1 down to -400)
-        let workTokens = ["token.app.notion", "token.app.linear", "token.app.slack", "token.app.xcode", "token.app.figma"]
-        let relaxTokens = ["token.app.youtube", "token.app.reddit", "token.app.instagram", "token.app.chess"]
-        let unclassifiedTokens = ["token.app.safari_reading", "token.app.podcasts", "token.app.messages"]
+        let workTokens = ["com.apple.dt.Xcode", "web.github.com", "com.tinyspeck.slackmacgap", "com.figma.Desktop", "notion.id", "web.chatgpt.com"]
+        let relaxTokens = ["com.google.ios.youtube", "web.reddit.com", "com.burbn.instagram", "com.spotify.client", "com.netflix.Netflix"]
+        let unclassifiedTokens = ["com.apple.mobilesafari", "com.apple.iBooks", "com.apple.MobileSMS"]
 
         for dayOffset in 1...400 {
             guard let dayStart = calendar.date(byAdding: .day, value: -dayOffset, to: todayStart) else { continue }
@@ -263,62 +378,72 @@ public enum SampleDataGenerator {
                 : max(35, 64 - wave / 3 + (dayOffset > 30 && dayOffset <= 60 ? 10 : 0))
             let unclassMinutes = max(8, 20 + (dayOffset % 15))
 
-            // Split work across 2 work apps
+            // Distribute work across hours (9, 11, 14, 16)
             let workAppA = workTokens[dayOffset % workTokens.count]
             let workAppB = workTokens[(dayOffset + 2) % workTokens.count]
-            let workMinutesA = (workTotalMinutes * 6) / 10
-            let workMinutesB = workTotalMinutes - workMinutesA
+            let w1 = (workTotalMinutes * 35) / 100
+            let w2 = (workTotalMinutes * 30) / 100
+            let w3 = (workTotalMinutes * 20) / 100
+            let w4 = max(5, workTotalMinutes - (w1 + w2 + w3))
 
-            if let startA = calendar.date(byAdding: .hour, value: 9, to: dayStart) {
-                buckets.append(
-                    UsageBucket(
-                        id: UUID(uuidString: String(format: "00000000-0000-0002-%04d-000000000001", dayOffset)) ?? UUID(),
-                        intervalStart: startA,
-                        intervalEnd: startA.addingTimeInterval(TimeInterval(workMinutesA * 60)),
-                        sourceDurationSeconds: workMinutesA * 60,
-                        appTokenID: workAppA,
-                        sourceType: .sampleSeed,
-                        lastObservedAt: startA
+            let workSchedule: [(hour: Int, token: String, mins: Int)] = [
+                (9, workAppA, w1),
+                (11, workAppB, w2),
+                (14, workAppA, w3),
+                (16, workAppB, w4)
+            ]
+
+            for (wIdx, item) in workSchedule.enumerated() {
+                if item.mins > 0, let start = calendar.date(byAdding: .hour, value: item.hour, to: dayStart) {
+                    buckets.append(
+                        UsageBucket(
+                            id: UUID(uuidString: String(format: "00000000-0000-0002-%04d-00000000000%d", dayOffset, wIdx + 1)) ?? UUID(),
+                            intervalStart: start,
+                            intervalEnd: start.addingTimeInterval(TimeInterval(item.mins * 60)),
+                            sourceDurationSeconds: item.mins * 60,
+                            appTokenID: item.token,
+                            sourceType: .sampleSeed,
+                            lastObservedAt: start
+                        )
                     )
-                )
+                }
             }
 
-            if let startB = calendar.date(byAdding: .hour, value: 14, to: dayStart) {
-                buckets.append(
-                    UsageBucket(
-                        id: UUID(uuidString: String(format: "00000000-0000-0002-%04d-000000000002", dayOffset)) ?? UUID(),
-                        intervalStart: startB,
-                        intervalEnd: startB.addingTimeInterval(TimeInterval(workMinutesB * 60)),
-                        sourceDurationSeconds: workMinutesB * 60,
-                        appTokenID: workAppB,
-                        sourceType: .sampleSeed,
-                        lastObservedAt: startB
-                    )
-                )
-            }
+            // Distribute relax across hours (12, 19, 21)
+            let relaxAppA = relaxTokens[dayOffset % relaxTokens.count]
+            let relaxAppB = relaxTokens[(dayOffset + 1) % relaxTokens.count]
+            let r1 = (relaxTotalMinutes * 35) / 100
+            let r2 = (relaxTotalMinutes * 40) / 100
+            let r3 = max(5, relaxTotalMinutes - (r1 + r2))
 
-            // Relax app
-            let relaxApp = relaxTokens[dayOffset % relaxTokens.count]
-            if let startRelax = calendar.date(byAdding: .hour, value: 19, to: dayStart) {
-                buckets.append(
-                    UsageBucket(
-                        id: UUID(uuidString: String(format: "00000000-0000-0002-%04d-000000000003", dayOffset)) ?? UUID(),
-                        intervalStart: startRelax,
-                        intervalEnd: startRelax.addingTimeInterval(TimeInterval(relaxTotalMinutes * 60)),
-                        sourceDurationSeconds: relaxTotalMinutes * 60,
-                        appTokenID: relaxApp,
-                        sourceType: .sampleSeed,
-                        lastObservedAt: startRelax
+            let relaxSchedule: [(hour: Int, token: String, mins: Int)] = [
+                (12, relaxAppA, r1),
+                (19, relaxAppB, r2),
+                (21, relaxAppA, r3)
+            ]
+
+            for (rIdx, item) in relaxSchedule.enumerated() {
+                if item.mins > 0, let start = calendar.date(byAdding: .hour, value: item.hour, to: dayStart) {
+                    buckets.append(
+                        UsageBucket(
+                            id: UUID(uuidString: String(format: "00000000-0000-0003-%04d-00000000000%d", dayOffset, rIdx + 1)) ?? UUID(),
+                            intervalStart: start,
+                            intervalEnd: start.addingTimeInterval(TimeInterval(item.mins * 60)),
+                            sourceDurationSeconds: item.mins * 60,
+                            appTokenID: item.token,
+                            sourceType: .sampleSeed,
+                            lastObservedAt: start
+                        )
                     )
-                )
+                }
             }
 
             // Unclassified app
             let unclassApp = unclassifiedTokens[dayOffset % unclassifiedTokens.count]
-            if let startUnclass = calendar.date(byAdding: .hour, value: 12, to: dayStart) {
+            if let startUnclass = calendar.date(byAdding: .hour, value: 13, to: dayStart) {
                 buckets.append(
                     UsageBucket(
-                        id: UUID(uuidString: String(format: "00000000-0000-0002-%04d-000000000004", dayOffset)) ?? UUID(),
+                        id: UUID(uuidString: String(format: "00000000-0000-0004-%04d-000000000001", dayOffset)) ?? UUID(),
                         intervalStart: startUnclass,
                         intervalEnd: startUnclass.addingTimeInterval(TimeInterval(unclassMinutes * 60)),
                         sourceDurationSeconds: unclassMinutes * 60,
