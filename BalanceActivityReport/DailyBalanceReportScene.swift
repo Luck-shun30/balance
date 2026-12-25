@@ -965,7 +965,10 @@ private enum ReportHaptics {
 
     static func send(_ kind: ReportHapticKind, enabled: Bool = true) {
         guard enabled else { return }
-        ReportHapticBridge.post(kind)
+        // Crossing 1:1 or hitting an end stop would let another process infer the
+        // ratio, so those leave the extension as a plain detent.
+        let isPositional = kind == .boundary || kind == .endStop
+        ReportHapticBridge.post(isPositional ? .detent : kind)
     }
 
     /// Light ticks for this file's sheet controls.
