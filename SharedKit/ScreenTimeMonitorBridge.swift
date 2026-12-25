@@ -26,12 +26,18 @@ public enum ScreenTimeSharedConstants {
     public static let workDailyActivityNames: [String] = [
         workDailyActivityName,
         "com.projectstreak.balance.dailyWorkBalance.t2",
-        "com.projectstreak.balance.dailyWorkBalance.t3"
+        "com.projectstreak.balance.dailyWorkBalance.t3",
+        "com.projectstreak.balance.dailyWorkBalance.t4",
+        "com.projectstreak.balance.dailyWorkBalance.t5",
+        "com.projectstreak.balance.dailyWorkBalance.t6"
     ]
     public static let relaxDailyActivityNames: [String] = [
         relaxDailyActivityName,
         "com.projectstreak.balance.dailyRelaxBalance.t2",
-        "com.projectstreak.balance.dailyRelaxBalance.t3"
+        "com.projectstreak.balance.dailyRelaxBalance.t3",
+        "com.projectstreak.balance.dailyRelaxBalance.t4",
+        "com.projectstreak.balance.dailyRelaxBalance.t5",
+        "com.projectstreak.balance.dailyRelaxBalance.t6"
     ]
     public static let reportContextName = "com.projectstreak.workrelaxratio.dailyOverview"
     /// Same reports, used where no floating tab bar covers the sheet's bottom
@@ -50,17 +56,93 @@ public enum ScreenTimeSharedConstants {
     public static let multiDeviceSnapshotsDefaultsKey = "com.projectstreak.workrelaxratio.multiDeviceSnapshots.v1"
     public static let hostConfigDefaultsKey = "com.projectstreak.workrelaxratio.hostConfig.v1"
 
-    /// Split across 3 schedules per side so each schedule stays within Apple's
-    /// 20-event DeviceActivityCenter cap while giving 5-minute resolution up to
-    /// 3 hours and 10–30 minute steps up to 10 hours.
-    public static let monitoringMilestoneTiers: [[Int]] = [
-        [1, 2, 3, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85],
-        [90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150, 155, 160, 165, 170, 175, 180, 190],
-        [200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300, 315, 330, 345, 360, 390, 420, 480, 540, 600]
-    ]
+    /// Uniform 5-minute steps up to 8 hours per side, then 10-minute steps to 11h30.
+    /// Apple documents a cap on monitored activities (20), not on events per
+    /// activity; 20 events per schedule is kept as a conservative chunk size.
+    /// 6 work + 6 relax + 6 split schedules = 18 activities.
+    public static let monitoringMilestoneTiers: [[Int]] = chunked(
+        [1, 2, 3] + Array(stride(from: 5, through: 480, by: 5)) + Array(stride(from: 490, through: 690, by: 10))
+    )
+
+    /// Milestones for one Split Time group: 5-minute steps to 4h, then 10-minute to 5h50.
+    public static let splitMilestoneTiers: [[Int]] = chunked(
+        [1] + Array(stride(from: 5, through: 240, by: 5)) + Array(stride(from: 250, through: 350, by: 10))
+    )
+
+    public static let maxSplitGroups = 2
+    public static let splitDailyActivityNames: [[String]] = (1...maxSplitGroups).map { group in
+        (1...3).map { "com.projectstreak.balance.dailySplitBalance.g\(group)t\($0)" }
+    }
+
+    /// Bump when milestones or event layout change so active schedules re-register.
+    public static let monitoringSchemeVersion = 2
+    public static let monitoringSchemeSignatureKey = "com.projectstreak.workrelaxratio.monitorScheme.v1"
+    public static let monitoringMembershipSignatureKey = "com.projectstreak.workrelaxratio.monitorMembership.v1"
 
     public static var monitoringMilestonesMinutes: [Int] {
         monitoringMilestoneTiers.flatMap { $0 }
+    }
+
+    private static func chunked(_ values: [Int]) -> [[Int]] {
+        stride(from: 0, to: values.count, by: 20).map { Array(values[$0..<min($0 + 20, values.count)]) }
+    }
+}
+
+/// Which stable token IDs each monitor group counts, mirroring how the dial
+/// classifies them: role override first, then the selection, then Split Time.
+public struct MonitorTokenPlan: Equatable, Sendable {
+    public var work: Set<String> = []
+    public var relax: Set<String> = []
+    /// Keyed by Work percent, 1...99.
+    public var splits: [Int: Set<String>] = [:]
+
+    public var signature: String {
+        var lines = work.map { "work:\($0)" } + relax.map { "relax:\($0)" }
+        for (percent, ids) in splits { lines += ids.map { "split\(percent):\($0)" } }
+        return lines.sorted().joined(separator: "|")
+    }
+
+    public static func make(
+        work: Set<String>,
+        relax: Set<String>,
+        excluded: Set<String>,
+        roleOverrides: [String: String],
+        workSplits: [String: Double],
+        maxSplitGroups: Int = ScreenTimeSharedConstants.maxSplitGroups
+    ) -> MonitorTokenPlan {
+        var plan = MonitorTokenPlan()
+        var splitByID: [String: Int] = [:]
+        for id in work.union(relax).union(excluded) {
+            // The dial applies overrides and splits to apps and websites, not category tokens.
+            let isItem = !id.hasPrefix("token.fc.cat.")
+            var isWork: Bool? = excluded.contains(id) ? nil : (work.contains(id) ? true : false)
+            if isItem, let raw = roleOverrides[id] {
+                switch raw {
+                case "Work": isWork = true
+                case "Relax": isWork = false
+                case "Untagged", "Tags", "Tag", "Other", "Unclassified": isWork = nil
+                default: break
+                }
+            }
+            guard let isWork else { continue }
+            let percent = isItem ? workSplits[id].map { Int(min(100, max(0, $0)).rounded()) } : nil
+            switch percent ?? (isWork ? 100 : 0) {
+            case 100: plan.work.insert(id)
+            case 0: plan.relax.insert(id)
+            case let value: splitByID[id] = value
+            }
+        }
+        // Only so many schedules exist: keep the most used percentages and fold
+        // any others into the nearest one.
+        let counts = Dictionary(grouping: splitByID.values, by: { $0 }).mapValues(\.count)
+        let kept = counts.keys
+            .sorted { counts[$0]! != counts[$1]! ? counts[$0]! > counts[$1]! : $0 < $1 }
+            .prefix(maxSplitGroups)
+        for (id, percent) in splitByID {
+            guard let nearest = kept.min(by: { (abs($0 - percent), $0) < (abs($1 - percent), $1) }) else { continue }
+            plan.splits[nearest, default: []].insert(id)
+        }
+        return plan
     }
 }
 
@@ -100,6 +182,19 @@ public struct MonitorDailyLog: Codable, Equatable, Sendable {
     public var highestRelaxMinutes: Int
     public var lastUpdatedAt: Date
     public var events: [MonitorMilestoneEvent]
+    /// Watermarks of the Split Time groups, keyed by Work percent.
+    public var splitMinutes: [String: Int]?
+
+    /// Work minutes including the Work share of every split group.
+    public var totalWorkMinutes: Int { highestWorkMinutes + splitShares.work }
+    public var totalRelaxMinutes: Int { highestRelaxMinutes + splitShares.relax }
+
+    private var splitShares: (work: Int, relax: Int) {
+        (splitMinutes ?? [:]).reduce((0, 0)) { total, entry in
+            let parts = SplitSurfaceMath.allocation(seconds: entry.value, role: .work, workSplitPercent: Double(entry.key))
+            return (total.0 + parts.work, total.1 + parts.relax)
+        }
+    }
 
     public init(
         dayKey: String,
@@ -241,8 +336,11 @@ public enum ScreenTimeMonitorBridge {
         calendar: Calendar = .current,
         in directoryURL: URL? = defaultContainerDirectoryURL
     ) -> (log: MonitorDailyLog, didAdvance: Bool)? {
-        guard let directoryURL,
-              let (kind, cumulativeMinutes) = parseEventName(eventName) else {
+        guard let directoryURL else { return nil }
+        if let (percent, minutes) = parseSplitEventName(eventName) {
+            return recordSplit(percent: percent, minutes: minutes, at: date, calendar: calendar, in: directoryURL)
+        }
+        guard let (kind, cumulativeMinutes) = parseEventName(eventName) else {
             return nil
         }
 
@@ -286,6 +384,60 @@ public enum ScreenTimeMonitorBridge {
         }
         log.lastUpdatedAt = date
 
+        saveLog(log, to: directoryURL)
+        return (log, true)
+    }
+
+    public static func parseSplitEventName(_ rawName: String) -> (percent: Int, minutes: Int)? {
+        let parts = rawName.split(separator: "_")
+        guard parts.count == 2, parts[0].hasPrefix("split"), parts[1].hasSuffix("m"),
+              let percent = Int(parts[0].dropFirst("split".count)), (1...99).contains(percent),
+              let minutes = Int(parts[1].dropLast()), minutes > 0 else { return nil }
+        return (percent, minutes)
+    }
+
+    /// Screen Time usage since midnight cannot exceed the time since midnight.
+    /// Some iOS releases fire thresholds early; those callbacks are ignored.
+    public static func isPlausibleThreshold(
+        eventName: String,
+        at date: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Bool {
+        guard let minutes = parseSplitEventName(eventName)?.minutes ?? parseEventName(eventName)?.1 else { return true }
+        return Double(minutes) <= date.timeIntervalSince(calendar.startOfDay(for: date)) / 60 + 2
+    }
+
+    private static func recordSplit(
+        percent: Int,
+        minutes: Int,
+        at date: Date,
+        calendar: Calendar,
+        in directoryURL: URL
+    ) -> (log: MonitorDailyLog, didAdvance: Bool) {
+        let currentDay = dayKey(for: date, calendar: calendar)
+        var log = loadLog(from: directoryURL) ?? MonitorDailyLog(dayKey: currentDay, lastUpdatedAt: date)
+        if log.dayKey != currentDay {
+            log = MonitorDailyLog(dayKey: currentDay, lastUpdatedAt: date)
+        }
+        let key = String(percent)
+        guard minutes > log.splitMinutes?[key] ?? 0 else { return (log, false) }
+
+        let before = (work: log.totalWorkMinutes, relax: log.totalRelaxMinutes)
+        log.splitMinutes = (log.splitMinutes ?? [:]).merging([key: minutes]) { _, new in new }
+        for (kind, total, previous) in [
+            (MonitorSampleKind.work, log.totalWorkMinutes, before.work),
+            (MonitorSampleKind.relax, log.totalRelaxMinutes, before.relax)
+        ] where total > previous {
+            log.events.append(MonitorMilestoneEvent(
+                id: "\(currentDay)_\(kind.rawValue)_split\(percent)_\(minutes)",
+                dayKey: currentDay,
+                kind: kind,
+                cumulativeMinutes: total,
+                deltaMinutes: total - previous,
+                recordedAt: date
+            ))
+        }
+        log.lastUpdatedAt = date
         saveLog(log, to: directoryURL)
         return (log, true)
     }
@@ -766,7 +918,11 @@ public enum WidgetReloadThrottle {
     public static let defaultMinimumInterval: TimeInterval = 120
     public static let defaultCatchUpJumpMinutes: Int = 15
     public static let defaultCatchUpMinimumInterval: TimeInterval = 1.5
-    public static let defaultMaxReloadsPerDay: Int = 45
+    /// Past two thirds of this the cooldown grows; past all of it, it grows again.
+    /// Reloads never stop for the day.
+    public static let defaultMaxReloadsPerDay: Int = 60
+    public static let reducedMinimumInterval: TimeInterval = 600
+    public static let exhaustedMinimumInterval: TimeInterval = 1200
 
     public static func loadState(
         from directoryURL: URL? = ScreenTimeMonitorBridge.defaultContainerDirectoryURL
@@ -782,7 +938,8 @@ public enum WidgetReloadThrottle {
     /// Decides whether `BalanceDeviceMonitorExtension` should call
     /// `WidgetCenter.shared.reloadAllTimelines()` now and records the decision
     /// when allowed. Collapses rapid catch-up milestone bursts while allowing
-    /// one trailing catch-up reload once the burst settles and enforcing a daily cap.
+    /// one trailing catch-up reload once the burst settles and slowing down as the
+    /// daily budget is used up.
     public static func shouldReload(
         now: Date = Date(),
         totalMinutes: Int,
@@ -800,14 +957,16 @@ public enum WidgetReloadThrottle {
         let allowed: Bool
 
         if let existing, existing.dayKey == todayKey {
-            if existing.reloadsToday >= maxReloadsPerDay {
-                return false
-            }
             let elapsed = now.timeIntervalSince(existing.lastReloadAt)
             let minuteJump = totalMinutes - existing.lastReloadTotalMinutes
-            if elapsed >= minimumInterval {
+            let used = existing.reloadsToday
+            let isDegraded = used * 3 >= maxReloadsPerDay * 2
+            let interval = used >= maxReloadsPerDay
+                ? max(minimumInterval, exhaustedMinimumInterval)
+                : (isDegraded ? max(minimumInterval, reducedMinimumInterval) : minimumInterval)
+            if elapsed >= interval {
                 allowed = true
-            } else if minuteJump >= catchUpJumpMinutes && elapsed >= catchUpMinimumInterval {
+            } else if !isDegraded && minuteJump >= catchUpJumpMinutes && elapsed >= catchUpMinimumInterval {
                 allowed = true
             } else {
                 allowed = false
@@ -993,7 +1152,8 @@ public enum WidgetLiveMerge {
         liveTotals: MonitorLiveTotals?,
         todayAdjustment: SharedDayAdjustment? = nil,
         now: Date = Date(),
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        rollsOverToNewDay: Bool = false
     ) -> WidgetLiveMergeResult {
         let todayKey = ScreenTimeMonitorBridge.dayKey(for: now, calendar: calendar)
         let appSnapshotIsFromToday = input.lastUpdatedAt.map {
@@ -1061,6 +1221,30 @@ public enum WidgetLiveMerge {
             )
         }
 
+        // A new day with nothing recorded yet starts from zero (plus today's manual
+        // entries) instead of carrying yesterday's Screen Time totals forward.
+        if rollsOverToNewDay, input.allowsLiveScreenTimeOverlay, !input.explicitlyStale, !appSnapshotIsFromToday,
+           let previous = input.lastUpdatedAt, previous < now {
+            let work = max(0, manualWorkForToday)
+            let relax = max(0, manualRelaxForToday)
+            let formatter = DateFormatter()
+            formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone
+            formatter.dateFormat = "EEE, MMM d"
+            return WidgetLiveMergeResult(
+                rawWorkMinutes: 0,
+                rawRelaxMinutes: 0,
+                manualWorkAdjustmentMinutes: manualWorkForToday,
+                manualRelaxAdjustmentMinutes: manualRelaxForToday,
+                workMinutes: work,
+                relaxMinutes: relax,
+                ratioFormatted: WidgetFaceFormatting.ratio(work: work, relax: relax),
+                todayDateLabel: formatter.string(from: now),
+                lastUpdatedAt: calendar.startOfDay(for: now),
+                isStale: false
+            )
+        }
+
         let appliedManualWork = appSnapshotIsFromToday ? manualWorkForToday : input.manualWorkAdjustmentMinutes
         let appliedManualRelax = appSnapshotIsFromToday ? manualRelaxForToday : input.manualRelaxAdjustmentMinutes
         let finalWork = max(0, input.rawWorkMinutes + appliedManualWork)
@@ -1114,8 +1298,8 @@ public extension ScreenTimeMonitorBridge {
         if let log = loadLog(from: directoryURL), log.dayKey == today {
             let eventWork = log.events.filter { $0.kind == .work }.map(\.cumulativeMinutes).max() ?? 0
             let eventRelax = log.events.filter { $0.kind == .relax }.map(\.cumulativeMinutes).max() ?? 0
-            let logWork = max(log.highestWorkMinutes, eventWork)
-            let logRelax = max(log.highestRelaxMinutes, eventRelax)
+            let logWork = max(log.totalWorkMinutes, eventWork)
+            let logRelax = max(log.totalRelaxMinutes, eventRelax)
             if logWork + logRelax > 0 {
                 // Neither source is always ahead: keep the larger total for each
                 // side and the freshest timestamp.

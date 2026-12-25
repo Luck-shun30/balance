@@ -35,10 +35,15 @@ struct BalanceTimelineProvider: TimelineProvider {
         // Read the shared Screen Time monitor data again for every timeline, so the
         // widget keeps moving while the app is closed. The monitor extension also
         // reloads timelines each time a Work/Relax milestone is reached.
-        let entry = BalanceWidgetEntry(date: Date(), snapshot: LiveWidgetSnapshot.load())
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 15, to: Date())
-            ?? Date().addingTimeInterval(900)
-        completion(Timeline(entries: [entry], policy: .after(nextUpdate)))
+        let now = Date()
+        var entries = [BalanceWidgetEntry(date: now, snapshot: LiveWidgetSnapshot.load(now: now))]
+        // Roll over at midnight even if WidgetKit grants no reload around then.
+        if let midnight = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)) {
+            entries.append(BalanceWidgetEntry(date: midnight, snapshot: LiveWidgetSnapshot.load(now: midnight)))
+        }
+        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 15, to: now)
+            ?? now.addingTimeInterval(900)
+        completion(Timeline(entries: entries, policy: .after(nextUpdate)))
     }
 }
 
@@ -71,8 +76,19 @@ enum LiveWidgetSnapshot {
             liveTotals: live,
             todayAdjustment: todayAdjustment,
             now: now,
-            calendar: calendar
+            calendar: calendar,
+            rollsOverToNewDay: true
         )
+
+        // Yesterday's chart and goal copy do not describe a new day.
+        if snapshot.dataSource == "liveScreenTime",
+           let previous = snapshot.lastUpdatedAt, !calendar.isDate(previous, inSameDayAs: now) {
+            snapshot.hourlySplits = []
+            snapshot.unclassifiedMinutes = 0
+            snapshot.goalHeadline = nil
+            snapshot.goalDetail = nil
+            snapshot.isOverGoalWarning = false
+        }
 
         snapshot.rawWorkMinutes = merged.rawWorkMinutes
         snapshot.rawRelaxMinutes = merged.rawRelaxMinutes

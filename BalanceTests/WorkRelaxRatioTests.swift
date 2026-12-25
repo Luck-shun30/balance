@@ -1080,7 +1080,9 @@ final class WorkRelaxRatioTests: XCTestCase {
                 totalAllowed += 1
             }
         }
-        XCTAssertEqual(totalAllowed, 10, "Daily cap must prevent exhausting WidgetKit's daily budget")
+        // 60 milestones over 2h10m: the cooldown stretches but reloads do not stop.
+        XCTAssertGreaterThan(totalAllowed, 7)
+        XCTAssertLessThan(totalAllowed, 16, "A spent budget must slow reloads to protect WidgetKit's daily budget")
 
         let nextDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 8, minute: 0))!
         XCTAssertTrue(WidgetReloadThrottle.shouldReload(now: nextDay, totalMinutes: 5, maxReloadsPerDay: 10, calendar: calendar, in: tempDir))
