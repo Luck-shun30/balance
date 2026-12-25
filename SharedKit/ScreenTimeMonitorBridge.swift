@@ -1,3 +1,5 @@
+import notify
+import os
 import Foundation
 import CryptoKit
 import SwiftUI
@@ -1724,25 +1726,75 @@ private struct BalanceWidgetLargeSevenDayChart: View {
 
 // MARK: - Darwin Bridges Between DeviceActivityReport Extension & Host App
 
-public enum ReportHapticKind: String {
+public enum ReportHapticKind: String, CaseIterable {
     case grab = "com.projectstreak.balance.dialHaptic.grab"
     case detent = "com.projectstreak.balance.dialHaptic.detent"
+    case boundary = "com.projectstreak.balance.dialHaptic.boundary"
+    case endStop = "com.projectstreak.balance.dialHaptic.endStop"
     case release = "com.projectstreak.balance.dialHaptic.release"
+
+    public var logName: String { String(describing: self) }
 }
 
+/// Console: subsystem com.projectstreak.balance, category haptics. Never log usage data here.
+public enum HapticLog {
+    public static let logger = Logger(subsystem: "com.projectstreak.balance", category: "haptics")
+}
+
+/// Detent rules shared by the report extension's dial and the host's dial.
+public enum DialHaptics {
+    public static let minDegrees = -300.0
+    public static let maxDegrees = 330.0
+    public static let detentDegrees = 10.0
+
+    /// The feedback owed for moving the dial from `old` to `new`, or nil for none.
+    /// An end stop wins over the 1:1 boundary, which wins over a plain detent.
+    public static func event(from old: Double, to new: Double) -> ReportHapticKind? {
+        if (new >= maxDegrees && old < maxDegrees) || (new <= minDegrees && old > minDegrees) {
+            return .endStop
+        }
+        if (old >= 0) != (new >= 0) { return .boundary }
+        if floor(old / detentDegrees) != floor(new / detentDegrees) { return .detent }
+        return nil
+    }
+}
+
+/// Keeps a fast spin feeling like texture: ticks closer together than the Taptic Engine
+/// can separate are dropped, so they do not smear into each other.
+public struct DialHapticThrottle {
+    public static let detentInterval: TimeInterval = 0.035
+    public static let bumpInterval: TimeInterval = 0.12
+
+    private var lastPlayed: [ReportHapticKind: TimeInterval] = [:]
+    private var lastAny: TimeInterval = -.infinity
+
+    public init() {}
+
+    public mutating func admit(_ kind: ReportHapticKind, at time: TimeInterval) -> Bool {
+        switch kind {
+        case .detent:
+            guard time - lastAny >= Self.detentInterval else { return false }
+        case .boundary, .endStop:
+            guard time - (lastPlayed[kind] ?? -.infinity) >= Self.bumpInterval else { return false }
+        case .grab, .release:
+            break
+        }
+        lastPlayed[kind] = time
+        lastAny = time
+        return true
+    }
+}
+
+/// The report extension cannot play haptics, so it asks the host to. The signal is a
+/// bare Darwin notification name: no payload, no state, no Screen Time data.
 public enum ReportHapticBridge {
     private static var isListening = false
     private static var handler: ((ReportHapticKind) -> Void)?
 
     public static func post(_ kind: ReportHapticKind) {
-        let center = CFNotificationCenterGetDarwinNotifyCenter()
-        CFNotificationCenterPostNotification(
-            center,
-            CFNotificationName(kind.rawValue as CFString),
-            nil,
-            nil,
-            true
-        )
+        // notify_post reaches the same observers as the CF Darwin center and returns a status.
+        let status = notify_post(kind.rawValue)
+        HapticLog.logger.log("send \(kind.logName, privacy: .public) status=\(status)")
     }
 
     public static func startHostListener(onEvent: @escaping (ReportHapticKind) -> Void) {
@@ -1750,14 +1802,15 @@ public enum ReportHapticBridge {
         guard !isListening else { return }
         isListening = true
         let center = CFNotificationCenterGetDarwinNotifyCenter()
-        let kinds: [ReportHapticKind] = [.grab, .detent, .release]
-        for kind in kinds {
+        HapticLog.logger.log("host listener started")
+        for kind in ReportHapticKind.allCases {
             CFNotificationCenterAddObserver(
                 center,
                 nil,
                 { _, _, name, _, _ in
                     guard let raw = name?.rawValue as String?,
                           let parsed = ReportHapticKind(rawValue: raw) else { return }
+                    HapticLog.logger.log("receive \(parsed.logName, privacy: .public)")
                     DispatchQueue.main.async {
                         ReportHapticBridge.handler?(parsed)
                     }

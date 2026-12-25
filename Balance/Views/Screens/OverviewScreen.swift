@@ -248,10 +248,6 @@ private struct DailyRatioDialCard: View {
     @State private var isScrubbing: Bool = false
     @State private var scrubAngleDegrees: Double = 0.0
     @State private var lastTouchAngle: Double? = nil
-    @State private var lastHapticDetent: Int = 0
-    @State private var hapticGrabTick: Int = 0
-    @State private var hapticDetentTick: Int = 0
-    @State private var hapticReleaseTick: Int = 0
 
     private func naturalReportDegrees() -> Double {
         let work = report.totalWorkMinutes
@@ -454,10 +450,7 @@ private struct DailyRatioDialCard: View {
                                 isScrubbing = true
                                 scrubAngleDegrees = naturalReportDegrees()
                                 lastTouchAngle = touch
-                                lastHapticDetent = Int(floor(scrubAngleDegrees / 10.0))
-                                HapticManager.prepareDial()
-                                HapticManager.mediumImpact()
-                                hapticGrabTick &+= 1
+                                HapticManager.dial(.grab)
                                 return
                             }
                             guard let last = lastTouchAngle else {
@@ -468,19 +461,15 @@ private struct DailyRatioDialCard: View {
                             if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
                             lastTouchAngle = touch
 
-                            let newAngle = min(330.0, max(-300.0, scrubAngleDegrees + delta))
-                            scrubAngleDegrees = newAngle
-                            let detent = Int(floor(newAngle / 10.0))
-                            if detent != lastHapticDetent {
-                                lastHapticDetent = detent
-                                HapticManager.rigidTick()
-                                hapticDetentTick &+= 1
+                            let newAngle = min(DialHaptics.maxDegrees, max(DialHaptics.minDegrees, scrubAngleDegrees + delta))
+                            if let kind = DialHaptics.event(from: scrubAngleDegrees, to: newAngle) {
+                                HapticManager.dial(kind)
                             }
+                            scrubAngleDegrees = newAngle
                         }
                         .onEnded { _ in
                             guard isScrubbing else { return }
-                            HapticManager.lightTick()
-                            hapticReleaseTick &+= 1
+                            HapticManager.dial(.release)
                             lastTouchAngle = nil
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
                                 scrubAngleDegrees = naturalReportDegrees()
@@ -568,9 +557,6 @@ private struct DailyRatioDialCard: View {
             }
         }
         .telemetryCard(padding: 20, cornerRadius: 26)
-        .sensoryFeedback(.impact(weight: .medium), trigger: hapticGrabTick) { _, _ in HapticManager.isEnabled }
-        .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.8), trigger: hapticDetentTick) { _, _ in HapticManager.isEnabled }
-        .sensoryFeedback(.impact(weight: .light), trigger: hapticReleaseTick) { _, _ in HapticManager.isEnabled }
     }
 }
 

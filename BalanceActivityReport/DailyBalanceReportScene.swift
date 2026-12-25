@@ -1,10 +1,11 @@
-import AudioToolbox
+import CoreHaptics
 import CryptoKit
 import DeviceActivity
 import ExtensionKit
 import FamilyControls
 import ManagedSettings
 import SwiftUI
+import os
 import UIKit
 
 extension DeviceActivityReport.Context {
@@ -955,36 +956,37 @@ struct AppRoleNativeBottomSheet: View {
 
 // MARK: - Haptics inside the report extension
 
+/// This process cannot drive the Taptic Engine, so every tick is relayed to the host,
+/// which is the only player. See `ReportHapticBridge`.
 @MainActor
 private enum ReportHaptics {
-    private static let lightGenerator = UIImpactFeedbackGenerator(style: .light)
-    private static let mediumGenerator = UIImpactFeedbackGenerator(style: .medium)
-    private static let rigidGenerator = UIImpactFeedbackGenerator(style: .rigid)
+    private static var didProbe = false
+    private static var probeEngine: CHHapticEngine?
 
-    static func prepareAll() {
-        lightGenerator.prepare()
-        mediumGenerator.prepare()
-        rigidGenerator.prepare()
+    static func send(_ kind: ReportHapticKind, enabled: Bool = true) {
+        guard enabled else { return }
+        ReportHapticBridge.post(kind)
     }
 
-    static func tick(_ style: UIImpactFeedbackGenerator.FeedbackStyle, enabled: Bool = true) {
-        guard enabled else { return }
-        switch style {
-        case .rigid:
-            ReportHapticBridge.post(.detent)
-            AudioServicesPlaySystemSound(1519)
-            rigidGenerator.impactOccurred(intensity: 0.8)
-            rigidGenerator.prepare()
-        case .medium:
-            ReportHapticBridge.post(.grab)
-            AudioServicesPlaySystemSound(1520)
-            mediumGenerator.impactOccurred()
-            mediumGenerator.prepare()
-        default:
-            ReportHapticBridge.post(.release)
-            AudioServicesPlaySystemSound(1519)
-            lightGenerator.impactOccurred(intensity: 0.65)
-            lightGenerator.prepare()
+    /// Light ticks for this file's sheet controls.
+    static func tick(_: UIImpactFeedbackGenerator.FeedbackStyle) {
+        send(.release)
+    }
+
+    /// Diagnostic only, plays nothing: records whether this sandbox may start a haptic
+    /// engine at all, which decides whether a local path is possible if the relay fails.
+    static func probeOnce() {
+        guard !didProbe else { return }
+        didProbe = true
+        do {
+            let engine = try CHHapticEngine()
+            engine.isAutoShutdownEnabled = true
+            probeEngine = engine
+            engine.start { error in
+                HapticLog.logger.log("extension engine start: \(error?.localizedDescription ?? "ok", privacy: .public)")
+            }
+        } catch {
+            HapticLog.logger.log("extension engine unavailable: \(error.localizedDescription, privacy: .public)")
         }
     }
 }
@@ -1761,10 +1763,6 @@ struct ReportDailyRatioDialCard: View {
     @State private var isScrubbing: Bool = false
     @State private var scrubAngleDegrees: Double = 0.0
     @State private var lastTouchAngle: Double? = nil
-    @State private var lastHapticDetent: Int = 0
-    @State private var hapticGrabTick: Int = 0
-    @State private var hapticDetentTick: Int = 0
-    @State private var hapticReleaseTick: Int = 0
 
     private func naturalDegrees() -> Double {
         let total = workMinutes + relaxMinutes
@@ -1916,10 +1914,8 @@ struct ReportDailyRatioDialCard: View {
                                 isScrubbing = true
                                 scrubAngleDegrees = naturalDegrees()
                                 lastTouchAngle = touch
-                                lastHapticDetent = Int(floor(scrubAngleDegrees / 10.0))
-                                ReportHaptics.prepareAll()
-                                ReportHaptics.tick(.medium, enabled: hapticsEnabled)
-                                hapticGrabTick &+= 1
+                                ReportHaptics.probeOnce()
+                                ReportHaptics.send(.grab, enabled: hapticsEnabled)
                                 return
                             }
                             guard let last = lastTouchAngle else {
@@ -1930,19 +1926,15 @@ struct ReportDailyRatioDialCard: View {
                             if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
                             lastTouchAngle = touch
 
-                            let newAngle = min(330.0, max(-300.0, scrubAngleDegrees + delta))
-                            scrubAngleDegrees = newAngle
-                            let detent = Int(floor(newAngle / 10.0))
-                            if detent != lastHapticDetent {
-                                lastHapticDetent = detent
-                                ReportHaptics.tick(.rigid, enabled: hapticsEnabled)
-                                hapticDetentTick &+= 1
+                            let newAngle = min(DialHaptics.maxDegrees, max(DialHaptics.minDegrees, scrubAngleDegrees + delta))
+                            if let kind = DialHaptics.event(from: scrubAngleDegrees, to: newAngle) {
+                                ReportHaptics.send(kind, enabled: hapticsEnabled)
                             }
+                            scrubAngleDegrees = newAngle
                         }
                         .onEnded { _ in
                             guard isScrubbing else { return }
-                            ReportHaptics.tick(.light, enabled: hapticsEnabled)
-                            hapticReleaseTick &+= 1
+                            ReportHaptics.send(.release, enabled: hapticsEnabled)
                             lastTouchAngle = nil
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
                                 scrubAngleDegrees = naturalDegrees()
@@ -2028,9 +2020,6 @@ struct ReportDailyRatioDialCard: View {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .strokeBorder(ReportBrandTheme.cardBorder, lineWidth: 0.5)
         )
-        .sensoryFeedback(.impact(weight: .medium), trigger: hapticGrabTick) { _, _ in hapticsEnabled }
-        .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.8), trigger: hapticDetentTick) { _, _ in hapticsEnabled }
-        .sensoryFeedback(.impact(weight: .light), trigger: hapticReleaseTick) { _, _ in hapticsEnabled }
     }
 }
 
