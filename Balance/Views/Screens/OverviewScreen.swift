@@ -112,27 +112,41 @@ public struct OverviewScreen: View {
         }
     }
 
-    // MARK: - Physical Device Live Screen Time Shell (Native iOS 26 Top Bar Safe Area + Unified Extension ScrollView)
+    // MARK: - Physical Device Live Screen Time Shell (Native iOS 26 Top Bar Safe Area + Host ScrollView)
+    private static let liveDialHeight: CGFloat = 260
+    private static let liveDashboardHeight: CGFloat = 860
+
+    /// The report extension cannot play haptics or signal the app, and its view takes
+    /// every touch inside its bounds. So the host owns the one scroll view, and the
+    /// reports only draw. `--report-touches` hands the touches back to the reports,
+    /// to check on a phone whether the page still scrolls over them.
+    private var reportsTakeTouches: Bool {
+        ProcessInfo.processInfo.arguments.contains("--report-touches")
+    }
+
     private var liveExtensionOverviewShell: some View {
-        GeometryReader { shell in
-            VStack(spacing: 0) {
-                pinnedDial
-                    .frame(height: DialCardLayout.pinnedHeight(available: shell.size.height))
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: BalanceDesign.spacingM) {
+                liveDial
+                    .frame(height: Self.liveDialHeight)
+
+                liveDayStepper
+
+                BalanceSectionHeader(title: "Apps") {
+                    HapticManager.selection()
+                    isShowingFullReport = true
+                }
+                .padding(.horizontal, BalanceDesign.gutter)
 
                 liveReportList
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(height: Self.liveDashboardHeight)
             }
         }
+        .contentMargins(.bottom, BrandTheme.tabBarContentInset, for: .scrollContent)
         .background(BrandTheme.canvasMidnight.ignoresSafeArea())
-        // The menu lives in a real bar above the report. Floating it over the report
-        // covered report content, and the extension cannot tell the host to hide it.
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Overview")
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
-            // The day lives in the bar so it drives both reports at once.
-            ToolbarItem(placement: .principal) {
-                liveDayStepper
-            }
             ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("App Categories", action: onOpenAppClassification)
@@ -155,7 +169,8 @@ public struct OverviewScreen: View {
         }
     }
 
-    private var pinnedDial: some View {
+    /// The overlay sits on the report, so the spin keeps its haptics and both scroll together.
+    private var liveDial: some View {
         ZStack {
             if isDebuggingDialOverlay {
                 DialDebugPlaceholder()
@@ -165,6 +180,7 @@ public struct OverviewScreen: View {
                     reloadToken: reportReloadToken,
                     isDialOnly: true
                 )
+                .allowsHitTesting(reportsTakeTouches)
             }
             HostDialSpinOverlay()
         }
@@ -173,7 +189,12 @@ public struct OverviewScreen: View {
     @ViewBuilder
     private var liveReportList: some View {
         if isDebuggingDialOverlay {
-            List(1..<30) { Text("Placeholder row \($0)") }
+            VStack(spacing: 0) {
+                ForEach(1..<30) { index in
+                    Text("Placeholder row \(index)")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
         } else {
             EmbeddableScreenTimeReportView(
                 selectedDate: store.overviewSelectedDate,
@@ -181,6 +202,7 @@ public struct OverviewScreen: View {
                 reloadToken: reportReloadToken,
                 sheetIsFlushWithBottom: reportSheetIsFlushWithBottom
             )
+            .allowsHitTesting(reportsTakeTouches)
         }
     }
 

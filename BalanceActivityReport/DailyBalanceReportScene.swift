@@ -1022,7 +1022,6 @@ struct DailyBalanceReportView: View {
     @Environment(\.colorScheme) private var colorScheme
     let configuration: DailyBalanceReportConfiguration
 
-    @State private var navPath: [String] = []
     @State private var activeScope: ReportScopeFilter = .all
     @State private var selectedDeviceName: String? = nil
     private var overrides: ReportSessionOverrides { .shared }
@@ -1140,27 +1139,11 @@ struct DailyBalanceReportView: View {
             } else if configuration.isFullReport {
                 standaloneFullReportBody
             } else {
-                NavigationStack(path: $navPath) {
-                    unifiedOverviewScrollDashboard
-                        .toolbar(.hidden, for: .navigationBar)
-                        .navigationDestination(for: String.self) { route in
-                            if route == "all" {
-                                pushedFullReportDestination
-                                    .toolbar(.hidden, for: .navigationBar)
-                                    .background(ReportInteractivePopEnabler())
-                            }
-                        }
-                }
+                unifiedOverviewScrollDashboard
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(ReportBrandTheme.canvasMidnight.ignoresSafeArea())
-        .onChange(of: navPath.isEmpty) { _, isEmpty in
-            ReportSubpageBridge.post(pushed: !isEmpty)
-        }
-        .onDisappear {
-            ReportSubpageBridge.post(pushed: false)
-        }
         .dismissReportSheetWhenRequested(editingRow: $editingRow)
         .sheet(item: $editingRow) { row in
             AppRoleNativeBottomSheet(
@@ -1223,37 +1206,6 @@ struct DailyBalanceReportView: View {
 
                 // 4. Seamless Live Screen Time Report Section
                 VStack(alignment: .leading, spacing: 14) {
-                    Rectangle()
-                        .fill(ReportBrandTheme.divider)
-                        .frame(height: 0.5)
-
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.shield.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(ReportBrandTheme.workGreen)
-                        Text("Live Screen Time Report")
-                            .font(ReportBrandTheme.displayFont(size: 16, weight: .bold))
-                            .foregroundStyle(ReportBrandTheme.textPrimary)
-
-                        Spacer()
-
-                        Button {
-                            navPath.append("all")
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text("View All")
-                                    .font(ReportBrandTheme.captionFont(size: 11, weight: .semibold))
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 9, weight: .bold))
-                            }
-                            .foregroundStyle(ReportBrandTheme.accentBlue)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(ReportBrandTheme.accentBlue.opacity(0.14)))
-                        }
-                        .buttonStyle(.plain)
-                    }
-
                     totalsStripHeader(
                         workSec: totalWorkSeconds,
                         relaxSec: totalRelaxSeconds,
@@ -1294,70 +1246,13 @@ struct DailyBalanceReportView: View {
                     }
                 }
                 .padding(.top, 4)
-
-                Spacer(minLength: 112)
             }
             .padding(.horizontal, ReportBrandTheme.screenGutter)
             .padding(.top, 4)
         }
-        // Keep the last totals row clear of the app's floating tab bar.
-        .contentMargins(.bottom, 104, for: .scrollContent)
+        // The app's page scrolls; this report is as tall as its content.
+        .scrollDisabled(true)
         .background(ReportBrandTheme.canvasMidnight.ignoresSafeArea())
-    }
-
-    // MARK: - Instant 0ms Pushed "View All" Page (No Overview Title, No < > Arrows!)
-    private var pushedFullReportDestination: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Button {
-                    if !navPath.isEmpty {
-                        navPath.removeLast()
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 15, weight: .semibold))
-                        Text("Back")
-                            .font(ReportBrandTheme.captionFont(size: 15, weight: .semibold))
-                    }
-                    .foregroundStyle(ReportBrandTheme.accentBlue)
-                    .padding(.vertical, 6)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                Text("All Screen Time")
-                    .font(ReportBrandTheme.displayFont(size: 17, weight: .bold))
-                    .foregroundStyle(ReportBrandTheme.textPrimary)
-
-                Spacer()
-
-                Color.clear.frame(width: 52, height: 1)
-            }
-            .padding(.horizontal, ReportBrandTheme.screenGutter)
-            .padding(.top, 4)
-            .padding(.bottom, 10)
-            .background(ReportBrandTheme.canvasMidnight)
-
-            Rectangle()
-                .fill(ReportBrandTheme.divider)
-                .frame(height: 0.5)
-
-            standaloneFullReportBody
-        }
-        .background(ReportBrandTheme.canvasMidnight.ignoresSafeArea())
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 18, coordinateSpace: .local)
-                .onEnded { value in
-                    if value.startLocation.x < 32 && value.translation.width > 55 && abs(value.translation.height) < 70 {
-                        if !navPath.isEmpty {
-                            navPath.removeLast()
-                        }
-                    }
-                }
-        )
     }
 
     private var standaloneFullReportBody: some View {

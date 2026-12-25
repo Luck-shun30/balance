@@ -1,6 +1,7 @@
 import XCTest
 
-/// Spins the app-drawn preview over the live dial's placeholder card.
+/// Spins the app-drawn preview over the live dial's placeholder card, and checks
+/// that the dial scrolls away with the page.
 final class PinnedDialUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -38,5 +39,21 @@ final class PinnedDialUITests: XCTestCase {
         }
         XCTAssertTrue(badge.exists)
         XCTAssertEqual(row.frame.minY, rowTop, accuracy: 1, "Spinning the dial must not scroll the page")
+    }
+
+    @MainActor
+    func testTheDialScrollsAwayWithThePage() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--skip-onboarding", "--local-ui", "--debug-dial-overlay", "--theme-dark", "--tab-overview"]
+        app.launch()
+
+        let badge = app.staticTexts["PLACEHOLDER"].firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 10))
+        let top = badge.frame.minY
+
+        app.swipeUp(velocity: .slow)
+        Thread.sleep(forTimeInterval: 1)
+
+        XCTAssertTrue(!badge.exists || badge.frame.minY < top - 150, "The dial must scroll away, not stay pinned")
     }
 }
