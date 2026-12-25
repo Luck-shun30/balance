@@ -10,6 +10,16 @@ Family Controls, Device Activity, a report extension and Home Screen widgets.
 
 Checked against Apple's documentation on 2026-12-25.
 
+- [ ] **Join the Apple Developer Program.** Everything else in this section waits for it.
+  A free account (a Personal Team in Xcode) cannot use App Store Connect or send the
+  requests, and it cannot use Family Controls at all, even on your own iPhone
+  ([supported capabilities](https://developer.apple.com/help/account/reference/supported-capabilities-ios/),
+  [confirmed by Apple DTS](https://developer.apple.com/forums/thread/803362)).
+  Until then, test in the Simulator, which shows no real Screen Time data.
+- [ ] **Do not build the final bundle IDs on an iPhone with a Personal Team.** Developers
+  have reported that an ID registered to a free team was then
+  [unavailable to their paid team](https://developer.apple.com/forums/thread/80294).
+
 - [x] **Settle the name and the bundle IDs.** The app is called Moiety (chosen by
   Lakshan on 2026-12-24). The bundle IDs are in section 2. Each request is tied to one
   bundle ID, and a bundle ID change means asking again
@@ -66,7 +76,7 @@ The test targets keep `balance.BalanceTests` and `balance.BalanceUITests`.
 
 - [x] **Change every target and the App Group together.** Development installs start
   empty, because data in the old App Group does not move.
-- [ ] **Build once on a device** so that Xcode registers the new IDs and App Group. The
+- [ ] **After joining the program, build once on a device** so that Xcode registers the new IDs and App Group. The
   bundle ID cannot change after the first build is uploaded to App Store Connect.
 - [ ] **Set the version.** Marketing version 1.0.0, build number 1, and raise the
   build number on every upload.
