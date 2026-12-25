@@ -372,6 +372,7 @@ public enum HapticManager {
     @MainActor private static var dialThrottle = DialHapticThrottle()
 
     /// The single playback point for both Overview dials.
+    /// `isEnabled` follows the haptics preference.
     @MainActor
     public static func dial(_ kind: ReportHapticKind) {
         guard isEnabled else {

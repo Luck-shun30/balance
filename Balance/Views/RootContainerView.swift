@@ -49,13 +49,6 @@ public struct RootContainerView: View {
             }
         }
         .onAppear {
-            ReportHapticBridge.startHostListener { kind in
-                guard store.preferences.hapticsEnabled else {
-                    HapticLog.logger.log("skip \(kind.logName, privacy: .public): haptics off")
-                    return
-                }
-                HapticManager.dial(kind)
-            }
             let args = ProcessInfo.processInfo.arguments
             if args.contains("--tab-trends") {
                 store.selectedTab = .trends

@@ -570,6 +570,7 @@ public extension DeviceActivityReport.Context {
     static let dailyRatioOverview = Self(ScreenTimeSharedConstants.reportContextName)
     static let dailyRatioOverviewFlush = Self(ScreenTimeSharedConstants.reportFlushContextName)
     static let appClasses = Self(ScreenTimeSharedConstants.appClassesContextName)
+    static let dailyDial = Self(ScreenTimeSharedConstants.dialContextName)
     static let dailyFullReport = Self(ScreenTimeSharedConstants.fullReportContextName)
     static let dailyFullReportFlush = Self(ScreenTimeSharedConstants.fullReportFlushContextName)
     static let trendsDistribution = Self(ScreenTimeSharedConstants.trendsDistributionContextName)
@@ -1110,16 +1111,20 @@ public struct EmbeddableScreenTimeReportView: View {
     /// True when no floating tab bar covers the sheet's bottom edge, so the
     /// report's sheets must not leave an empty strip for it.
     public let sheetIsFlushWithBottom: Bool
+    /// Only the pinned dial card, to sit above the rest of the Overview.
+    public let isDialOnly: Bool
     public init(
         selectedDate: Date,
         isFullScreen: Bool = false,
         reloadToken: Int = 0,
-        sheetIsFlushWithBottom: Bool = false
+        sheetIsFlushWithBottom: Bool = false,
+        isDialOnly: Bool = false
     ) {
         self.selectedDate = selectedDate
         self.isFullScreen = isFullScreen
         self.reloadToken = reloadToken
         self.sheetIsFlushWithBottom = sheetIsFlushWithBottom
+        self.isDialOnly = isDialOnly
     }
 
     public var body: some View {
@@ -1128,24 +1133,39 @@ public struct EmbeddableScreenTimeReportView: View {
             let cal = Calendar.current
             let dayStart = cal.startOfDay(for: selectedDate)
             let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
-            let weekStart = isFullScreen
-                ? dayStart
-                : (cal.date(byAdding: .day, value: -6, to: dayStart) ?? dayStart)
             let filter = DeviceActivityFilter(
-                segment: .hourly(during: DateInterval(start: weekStart, end: dayEnd)),
+                segment: .hourly(during: DateInterval(start: dayStart, end: dayEnd)),
                 users: .all,
                 devices: .all
             )
 
-            ZStack(alignment: .topLeading) {
-                ScreenTimeReportSkeletonView(
-                    rowCount: isFullScreen ? 8 : 5,
-                    showsHeroCards: !isFullScreen
-                )
-                .padding(.horizontal, BrandTheme.screenGutter)
-                .padding(.top, 10)
+            // Both Overview reports are rebuilt from the same values, so they agree.
+            let session = "\(reloadToken)-\(store.hostConfigRevision)"
+            let overviewID = "\(dayStart.timeIntervalSince1970)-\(session)"
+            if !isFullScreen {
+                let _ = OverviewReportDay.save(day: dayStart, session: session)
+            }
 
-                if isFullScreen {
+            ZStack(alignment: .topLeading) {
+                if isDialOnly {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(BrandTheme.surfaceGraphite)
+                        .padding(.horizontal, DialCardLayout.gutter)
+                        .padding(.vertical, DialCardLayout.outerInset)
+                } else {
+                    ScreenTimeReportSkeletonView(
+                        rowCount: isFullScreen ? 8 : 5,
+                        showsHeroCards: false
+                    )
+                    .padding(.horizontal, BrandTheme.screenGutter)
+                    .padding(.top, 10)
+                }
+
+                if isDialOnly {
+                    DeviceActivityReport(.dailyDial, filter: filter)
+                        .id("dial-\(overviewID)")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if isFullScreen {
                     DeviceActivityReport(
                         sheetIsFlushWithBottom ? .dailyFullReportFlush : .dailyFullReport,
                         filter: filter
@@ -1157,12 +1177,12 @@ public struct EmbeddableScreenTimeReportView: View {
                         sheetIsFlushWithBottom ? .dailyRatioOverviewFlush : .dailyRatioOverview,
                         filter: filter
                     )
-                    .id("overview-\(weekStart.timeIntervalSince1970)-\(dayEnd.timeIntervalSince1970)-\(reloadToken)-\(store.hostConfigRevision)-\(sheetIsFlushWithBottom)")
+                    .id("overview-\(overviewID)-\(sheetIsFlushWithBottom)")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .ignoresSafeArea(edges: .bottom)
+            .ignoresSafeArea(edges: isDialOnly ? [] : .bottom)
         }
         #else
         EmptyView()

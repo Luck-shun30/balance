@@ -1,4 +1,3 @@
-import CoreHaptics
 import CryptoKit
 import DeviceActivity
 import ExtensionKit
@@ -12,6 +11,7 @@ extension DeviceActivityReport.Context {
     static let dailyRatioOverview = Self(ScreenTimeSharedConstants.reportContextName)
     static let dailyRatioOverviewFlush = Self(ScreenTimeSharedConstants.reportFlushContextName)
     static let appClasses = Self(ScreenTimeSharedConstants.appClassesContextName)
+    static let dailyDial = Self(ScreenTimeSharedConstants.dialContextName)
     static let dailyFullReport = Self(ScreenTimeSharedConstants.fullReportContextName)
     static let dailyFullReportFlush = Self(ScreenTimeSharedConstants.fullReportFlushContextName)
     static let trendsDistribution = Self(ScreenTimeSharedConstants.trendsDistributionContextName)
@@ -743,7 +743,6 @@ struct AppRoleNativeBottomSheet: View {
     @State private var selectedRole: ReportItemRole
     @State private var tab: SheetTab = .classify
     @State private var workPercent: Double
-    @State private var lastHapticStep: Int = -1
 
     private enum SheetTab: String, CaseIterable, Identifiable {
         case classify = "Classify"
@@ -757,6 +756,7 @@ struct AppRoleNativeBottomSheet: View {
         currentRole: ReportItemRole,
         splitPercent: Double? = nil,
         tabBarClearance: CGFloat = AppRoleNativeBottomSheet.defaultTabBarClearance,
+        isLargeOnly: Bool = false,
         onSelectRole: @escaping (ReportItemRole) -> Void,
         onSplitChange: @escaping (Double?) -> Void = { _ in }
     ) {
@@ -765,6 +765,7 @@ struct AppRoleNativeBottomSheet: View {
         self.displayDurationSeconds = displayDurationSeconds ?? row.durationSeconds
         self.currentRole = currentRole
         self.tabBarClearance = tabBarClearance
+        self.isLargeOnly = isLargeOnly
         self.onSelectRole = onSelectRole
         self.onSplitChange = onSplitChange
         self._selectedRole = State(initialValue: currentRole)
@@ -789,6 +790,7 @@ struct AppRoleNativeBottomSheet: View {
     /// Zero where the host draws no bar over the sheet: the card then reaches the
     /// bottom of the sheet and no empty strip shows.
     let tabBarClearance: CGFloat
+    var isLargeOnly = false
 
     var body: some View {
         NavigationStack {
@@ -833,7 +835,6 @@ struct AppRoleNativeBottomSheet: View {
                             Button {
                                 selectedRole = option
                                 onSelectRole(option)
-                                ReportHaptics.tick(.light)
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: option.symbolName)
@@ -894,11 +895,6 @@ struct AppRoleNativeBottomSheet: View {
                                     get: { workPercent },
                                     set: { newVal in
                                         workPercent = newVal
-                                        let step = Int(newVal / 10.0)
-                                        if step != lastHapticStep {
-                                            lastHapticStep = step
-                                            ReportHaptics.tick(.light)
-                                        }
                                     }
                                 ),
                                 in: 0...100,
@@ -906,7 +902,6 @@ struct AppRoleNativeBottomSheet: View {
                                 onEditingChanged: { editing in
                                     if !editing {
                                         onSplitChange(workPercent)
-                                        ReportHaptics.tick(.light)
                                     }
                                 }
                             )
@@ -929,7 +924,6 @@ struct AppRoleNativeBottomSheet: View {
                                 case .relax: workPercent = 0
                                 case .unclassified: workPercent = 50
                                 }
-                                ReportHaptics.tick(.light)
                             }
                             .font(ReportBrandTheme.secondaryFont(size: 17))
 
@@ -951,48 +945,28 @@ struct AppRoleNativeBottomSheet: View {
             .navigationTitle(tab == .classify ? "Classify Activity" : "Split Time")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.height(520 + tabBarClearance), .large])
+        // The Overview list sits under the pinned dial, so its sheet takes all of it.
+        .presentationDetents(isLargeOnly ? [.large] : [.height(520 + tabBarClearance), .large])
         .presentationDragIndicator(.visible)
     }
 }
 
-// MARK: - Haptics inside the report extension
-
-/// This process cannot drive the Taptic Engine, so every tick is relayed to the host,
-/// which is the only player. See `ReportHapticBridge`.
+/// Classify and split choices made in this process. The pinned dial and the list
+/// below are separate report views, so they read the same choices from here.
 @MainActor
-private enum ReportHaptics {
-    private static var didProbe = false
-    private static var probeEngine: CHHapticEngine?
+@Observable
+final class ReportSessionOverrides {
+    static let shared = ReportSessionOverrides()
+    var roles: [String: ReportItemRole] = [:]
+    var splits: [String: Double] = [:]
+    private var session = ""
 
-    static func send(_ kind: ReportHapticKind, enabled: Bool = true) {
-        guard enabled else { return }
-        // Crossing 1:1 or hitting an end stop would let another process infer the
-        // ratio, so those leave the extension as a plain detent.
-        let isPositional = kind == .boundary || kind == .endStop
-        ReportHapticBridge.post(isPositional ? .detent : kind)
-    }
-
-    /// Light ticks for this file's sheet controls.
-    static func tick(_: UIImpactFeedbackGenerator.FeedbackStyle) {
-        send(.release)
-    }
-
-    /// Diagnostic only, plays nothing: records whether this sandbox may start a haptic
-    /// engine at all, which decides whether a local path is possible if the relay fails.
-    static func probeOnce() {
-        guard !didProbe else { return }
-        didProbe = true
-        do {
-            let engine = try CHHapticEngine()
-            engine.isAutoShutdownEnabled = true
-            probeEngine = engine
-            engine.start { error in
-                HapticLog.logger.log("extension engine start: \(error?.localizedDescription ?? "ok", privacy: .public)")
-            }
-        } catch {
-            HapticLog.logger.log("extension engine unavailable: \(error.localizedDescription, privacy: .public)")
-        }
+    /// Drops them once the app rebuilds the reports for new settings.
+    func begin(_ newSession: String) {
+        guard newSession != session else { return }
+        session = newSession
+        roles = [:]
+        splits = [:]
     }
 }
 
@@ -1007,11 +981,15 @@ struct DailyBalanceReportConfiguration {
     /// docked at the top (iPad), so no bar sits over the sheet's bottom edge.
     let tabBarClearance: CGFloat
     let rows: [ReportActivityRow]
+    var isDialOnly = false
+    /// The day the app is showing. Nil falls back to the newest day with data.
+    var selectedDay: Date? = nil
 }
 
 struct DailyBalanceReportScene: DeviceActivityReportScene {
     let context: DeviceActivityReport.Context
     let isFullReport: Bool
+    var isDialOnly: Bool = false
     /// No floating tab bar covers this report's sheet bottom, so the sheet
     /// runs to the bottom edge without an empty strip.
     var sheetIsFlushWithBottom: Bool = false
@@ -1022,13 +1000,20 @@ struct DailyBalanceReportScene: DeviceActivityReportScene {
     ) async -> DailyBalanceReportConfiguration {
         let result = await ReportActivityAggregator.collect(from: data)
         let hostConfig = SharedHostConfigBridge.load()
+        if !isFullReport {
+            await ReportSessionOverrides.shared.begin(OverviewReportDay.session)
+        }
         return DailyBalanceReportConfiguration(
             isFullReport: isFullReport,
             anchorDate: result.latestSegmentDate,
             hostConfig: hostConfig,
             deviceNames: result.deviceNames,
             tabBarClearance: sheetIsFlushWithBottom ? 0 : AppRoleNativeBottomSheet.defaultTabBarClearance,
-            rows: result.rows
+            rows: result.rows,
+            isDialOnly: isDialOnly,
+            // Data names its own day. The app's note only covers a day with none,
+            // so a late App Group sync cannot mislabel real rows.
+            selectedDay: isFullReport || !result.rows.isEmpty ? nil : OverviewReportDay.day
         )
     }
 }
@@ -1038,51 +1023,25 @@ struct DailyBalanceReportView: View {
     let configuration: DailyBalanceReportConfiguration
 
     @State private var navPath: [String] = []
-    @State private var dayOffsetFromAnchor: Int = 0 // 0 = anchor day (Today), -1 = Yesterday, down to -6
     @State private var activeScope: ReportScopeFilter = .all
     @State private var selectedDeviceName: String? = nil
-    @State private var roleOverrides: [String: ReportItemRole] = [:]
-    @State private var splitOverrides: [String: Double] = [:]
+    private var overrides: ReportSessionOverrides { .shared }
     @State private var editingRow: ReportActivityRow? = nil
 
     private func workSplitPercent(for row: ReportActivityRow) -> Double? {
-        splitOverrides[row.stableKey] ?? row.workSplitPercent
+        overrides.splits[row.stableKey] ?? row.workSplitPercent
     }
 
     private var activeDate: Date {
-        let cal = Calendar.current
-        let base = cal.startOfDay(for: configuration.anchorDate)
-        return cal.date(byAdding: .day, value: dayOffsetFromAnchor, to: base) ?? base
+        Calendar.current.startOfDay(for: configuration.selectedDay ?? configuration.anchorDate)
     }
 
     private var activeDayKey: String {
         ScreenTimeMonitorBridge.dayKey(for: activeDate)
     }
 
-    private var dateBannerTitle: String {
-        let cal = Calendar.current
-        if cal.isDateInToday(activeDate) {
-            let fmt = DateFormatter()
-            fmt.dateFormat = "MMM d"
-            return "Today, \(fmt.string(from: activeDate))"
-        } else if cal.isDateInYesterday(activeDate) {
-            return "Yesterday"
-        } else {
-            let fmt = DateFormatter()
-            fmt.dateFormat = "EEEE, MMM d"
-            return fmt.string(from: activeDate)
-        }
-    }
-
-    private var dateBannerSubtitle: String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "MMM d, yyyy"
-        let devLabel = configuration.deviceNames.count > 1 ? "All \(configuration.deviceNames.count) Devices" : "All Devices"
-        return "\(fmt.string(from: activeDate)) · \(devLabel)"
-    }
-
     private func effectiveRole(for row: ReportActivityRow) -> ReportItemRole {
-        roleOverrides[row.stableKey] ?? row.role
+        overrides.roles[row.stableKey] ?? row.role
     }
 
     private func dayDurationSeconds(for row: ReportActivityRow) -> TimeInterval {
@@ -1176,7 +1135,9 @@ struct DailyBalanceReportView: View {
 
     var body: some View {
         Group {
-            if configuration.isFullReport {
+            if configuration.isDialOnly {
+                pinnedDial
+            } else if configuration.isFullReport {
                 standaloneFullReportBody
             } else {
                 NavigationStack(path: $navPath) {
@@ -1208,8 +1169,9 @@ struct DailyBalanceReportView: View {
                 currentRole: effectiveRole(for: row),
                 splitPercent: workSplitPercent(for: row),
                 tabBarClearance: configuration.tabBarClearance,
+                isLargeOnly: !configuration.isFullReport,
                 onSelectRole: { chosen in
-                    roleOverrides[row.stableKey] = chosen
+                    overrides.roles[row.stableKey] = chosen
                     ReportActivityAggregator.saveRoleOverride(
                         payload: row.payload,
                         stableKey: row.stableKey,
@@ -1218,9 +1180,9 @@ struct DailyBalanceReportView: View {
                 },
                 onSplitChange: { percent in
                     if let percent {
-                        splitOverrides[row.stableKey] = percent
+                        overrides.splits[row.stableKey] = percent
                     } else {
-                        splitOverrides.removeValue(forKey: row.stableKey)
+                        overrides.splits.removeValue(forKey: row.stableKey)
                     }
                     SharedHostConfigBridge.setAppWorkSplit(
                         stableKey: row.stableKey,
@@ -1231,6 +1193,15 @@ struct DailyBalanceReportView: View {
         }
     }
 
+    private var pinnedDial: some View {
+        ReportDailyRatioDialCard(
+            workMinutes: Int((totalWorkSeconds / 60.0).rounded()),
+            relaxMinutes: Int((totalRelaxSeconds / 60.0).rounded()),
+            deviceCount: max(1, configuration.deviceNames.count)
+        )
+        .ignoresSafeArea()
+    }
+
     // MARK: - Unified Multi-Device Overview ScrollView
     private var unifiedOverviewScrollDashboard: some View {
         let previewRows = Array(dayRows.prefix(5))
@@ -1239,23 +1210,6 @@ struct DailyBalanceReportView: View {
 
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
-                // Editorial Display Title (Scrolls cleanly & disappears when "View All" is opened!)
-                Text("Overview")
-                    .font(ReportBrandTheme.displayFont(size: 34, weight: .bold))
-                    .foregroundStyle(ReportBrandTheme.textPrimary)
-                    .padding(.top, 4)
-
-                // 1. Multi-Device Interactive Circular Ratio Dial Card
-                ReportDailyRatioDialCard(
-                    workMinutes: workMins,
-                    relaxMinutes: relaxMins,
-                    deviceCount: max(1, configuration.deviceNames.count),
-                    hapticsEnabled: configuration.hostConfig.hapticsEnabled ?? true
-                )
-
-                // 2. Date Selector Row with < and > Buttons (Disappears cleanly when "View All" is opened!)
-                dateStepperRow
-
                 // 3. Multi-Device 24-Hour Activity Rhythm Card
                 ReportActivityRhythmCard(
                     workMinutes: workMins,
@@ -1349,59 +1303,6 @@ struct DailyBalanceReportView: View {
         // Keep the last totals row clear of the app's floating tab bar.
         .contentMargins(.bottom, 104, for: .scrollContent)
         .background(ReportBrandTheme.canvasMidnight.ignoresSafeArea())
-    }
-
-    private var dateStepperRow: some View {
-        let canGoBack = dayOffsetFromAnchor > -6
-        let canGoForward = dayOffsetFromAnchor < 0
-
-        return HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(dateBannerTitle)
-                    .font(ReportBrandTheme.displayFont(size: 22, weight: .bold))
-                    .foregroundStyle(ReportBrandTheme.textPrimary)
-
-                Text(dateBannerSubtitle)
-                    .font(ReportBrandTheme.captionFont(size: 13, weight: .regular))
-                    .foregroundStyle(ReportBrandTheme.textSecondary)
-            }
-
-            Spacer()
-
-            HStack(spacing: 2) {
-                Button {
-                    if canGoBack {
-                        dayOffsetFromAnchor -= 1
-                    }
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(canGoBack ? ReportBrandTheme.textPrimary : ReportBrandTheme.textSecondary.opacity(0.35))
-                        .frame(width: 36, height: 34)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!canGoBack)
-
-                Button {
-                    if canGoForward {
-                        dayOffsetFromAnchor += 1
-                    }
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(canGoForward ? ReportBrandTheme.textPrimary : ReportBrandTheme.textSecondary.opacity(0.35))
-                        .frame(width: 36, height: 34)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!canGoForward)
-            }
-            .padding(3)
-            .background(Capsule().fill(ReportBrandTheme.raisedSurface))
-            .overlay(Capsule().strokeBorder(ReportBrandTheme.cardBorder, lineWidth: 0.5))
-        }
-        .padding(.horizontal, 2)
     }
 
     // MARK: - Instant 0ms Pushed "View All" Page (No Overview Title, No < > Arrows!)
@@ -1756,46 +1657,21 @@ struct DailyBalanceReportView: View {
     }
 }
 
-// MARK: - Multi-Device Interactive Circular Ratio Dial Card
+// MARK: - Pinned Ratio Dial Card
 
+/// The true ratio, drawn to `DialCardLayout`. The app lays its spin preview over the
+/// ring, so nothing here reacts to touches.
 struct ReportDailyRatioDialCard: View {
-    @Environment(\.colorScheme) private var colorScheme
     let workMinutes: Int
     let relaxMinutes: Int
     let deviceCount: Int
-    var hapticsEnabled: Bool = true
 
-    @State private var isScrubbing: Bool = false
-    @State private var scrubAngleDegrees: Double = 0.0
-    @State private var lastTouchAngle: Double? = nil
-
-    private func naturalDegrees() -> Double {
-        let total = workMinutes + relaxMinutes
-        guard total > 0 else { return 0.0 }
-        if workMinutes >= relaxMinutes {
-            let ratio = Double(workMinutes) / Double(max(1, relaxMinutes))
-            return min(330.0, max(0.0, (ratio - 1.0) * 80.0))
-        } else {
-            let decimalRatio = Double(workMinutes) / Double(max(1, relaxMinutes))
-            return -min(300.0, max(0.0, (1.0 - decimalRatio) * 300.0))
-        }
-    }
-
-    private var currentAngleDegrees: Double {
-        isScrubbing ? scrubAngleDegrees : naturalDegrees()
+    private var degrees: Double {
+        DialMapping.degrees(workMinutes: workMinutes, relaxMinutes: relaxMinutes)
     }
 
     private var ratioDisplayString: String {
-        if isScrubbing {
-            if scrubAngleDegrees >= 0 {
-                let simRatio = 1.0 + (scrubAngleDegrees / 80.0)
-                return String(format: "%.1f : 1", simRatio)
-            } else {
-                let decimalRatio = max(0.0, 1.0 - (abs(scrubAngleDegrees) / 300.0))
-                return decimalRatio < 0.05 ? "< 0.1 : 1" : String(format: "%.1f : 1", decimalRatio)
-            }
-        }
-        return ReportActivityAggregator.formatRatio(
+        ReportActivityAggregator.formatRatio(
             workSeconds: TimeInterval(workMinutes * 60),
             relaxSeconds: TimeInterval(relaxMinutes * 60)
         ).display
@@ -1812,218 +1688,106 @@ struct ReportDailyRatioDialCard: View {
         if workMinutes <= 0 {
             return ("NO WORK TIME YET", ReportBrandTheme.textSecondary)
         }
-        let angle = currentAngleDegrees
-        let isWork = angle >= 0
-        let color = isWork ? ReportBrandTheme.workGreen : ReportBrandTheme.alertRed
-        if isScrubbing {
-            return (isWork ? "WORK DOMINANT (+)" : "RELAX DOMINANT (−)", color)
-        }
-        if abs(angle) < 2.0 {
+        if abs(degrees) < 2.0 {
             return ("EVEN SPLIT", ReportBrandTheme.textPrimary.opacity(0.8))
         }
-        return (isWork ? "WORK LEADS" : "RELAX LEADS", color)
-    }
-
-    private var simulatedDurations: (work: Int, relax: Int) {
-        if isScrubbing {
-            let baseTotal = max(60, workMinutes + relaxMinutes)
-            let r: Double = scrubAngleDegrees >= 0
-                ? (1.0 + scrubAngleDegrees / 80.0)
-                : max(0.05, 1.0 - abs(scrubAngleDegrees) / 300.0)
-            let wFrac = r / (r + 1.0)
-            let rFrac = 1.0 / (r + 1.0)
-            return (Int((Double(baseTotal) * wFrac).rounded()), Int((Double(baseTotal) * rFrac).rounded()))
-        }
-        return (workMinutes, relaxMinutes)
-    }
-
-    /// The small handle on the ring can be dragged around the circle in both directions.
-    private func pipTouchAngle(_ point: CGPoint, in center: CGPoint) -> Double {
-        atan2(point.y - center.y, point.x - center.x) * 180.0 / Double.pi
+        return degrees >= 0
+            ? ("WORK LEADS", ReportBrandTheme.workGreen)
+            : ("RELAX LEADS", ReportBrandTheme.alertRed)
     }
 
     var body: some View {
-        let currentDeg = currentAngleDegrees
-        let absDeg = abs(currentDeg)
-        let isWork = currentDeg >= 0
-        let activeColor = isWork ? ReportBrandTheme.workGreen : ReportBrandTheme.alertRed
-        let sweepFrac = min(0.95, max(0.015, absDeg / 360.0))
-        let radius: CGFloat = 86
-        let badge = statusBadge
-        let durations = simulatedDurations
+        GeometryReader { geo in
+            let layout = DialCardLayout(size: geo.size)
+            let hasActivity = workMinutes + relaxMinutes > 0
+            let isWorkLead = workMinutes >= relaxMinutes
 
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Daily Ratio")
-                    .font(ReportBrandTheme.captionFont(size: 14, weight: .medium))
-                    .foregroundStyle(ReportBrandTheme.textSecondary)
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(ReportBrandTheme.surfaceGraphite)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .strokeBorder(ReportBrandTheme.cardBorder, lineWidth: 0.5)
+                    )
+                    .frame(width: layout.card.width, height: layout.card.height)
+                    .offset(x: layout.card.minX, y: layout.card.minY)
 
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Image(systemName: workMinutes + relaxMinutes > 0
-                          ? (workMinutes >= relaxMinutes ? "arrow.up.right" : "arrow.down.right")
-                          : "clock")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(workMinutes + relaxMinutes > 0
-                         ? (deviceCount > 1 ? "All \(deviceCount) Devices" : "Active Today")
-                         : "Awaiting Activity")
-                        .font(ReportBrandTheme.captionFont(size: 13, weight: .semibold))
-                }
-                .foregroundStyle(workMinutes + relaxMinutes > 0
-                                 ? (workMinutes >= relaxMinutes ? ReportBrandTheme.workGreen : ReportBrandTheme.alertRed)
-                                 : ReportBrandTheme.textSecondary)
-            }
-
-            GeometryReader { geo in
-                let dialCenter = CGPoint(x: geo.size.width / 2.0, y: geo.size.height / 2.0)
-
-                ZStack {
-                    Circle()
-                        .stroke(ReportBrandTheme.divider, style: StrokeStyle(lineWidth: 5, dash: [2, 6]))
-                        .frame(width: 196, height: 196)
-
-                    Capsule()
-                        .fill(ReportBrandTheme.textPrimary.opacity(0.45))
-                        .frame(width: 3, height: 9)
-                        .offset(y: -86)
-
-                    Circle()
-                        .stroke(
-                            colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07),
-                            style: StrokeStyle(lineWidth: 12, lineCap: .round)
-                        )
-                        .frame(width: 172, height: 172)
-
-                    if absDeg > 1.0 {
-                        if isWork {
-                            Circle()
-                                .trim(from: 0, to: CGFloat(sweepFrac))
-                                .stroke(ReportBrandTheme.workGreen, style: StrokeStyle(lineWidth: 12, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                                .frame(width: 172, height: 172)
-                        } else {
-                            Circle()
-                                .trim(from: 0, to: CGFloat(sweepFrac))
-                                .stroke(ReportBrandTheme.alertRed, style: StrokeStyle(lineWidth: 12, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                                .scaleEffect(x: -1, y: 1)
-                                .frame(width: 172, height: 172)
-                        }
-                    }
-
-                    let scrubGesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("ratioDial"))
-                        .onChanged { val in
-                            let touch = pipTouchAngle(val.location, in: dialCenter)
-                            if !isScrubbing {
-                                isScrubbing = true
-                                scrubAngleDegrees = naturalDegrees()
-                                lastTouchAngle = touch
-                                ReportHaptics.probeOnce()
-                                ReportHaptics.send(.grab, enabled: hapticsEnabled)
-                                return
-                            }
-                            guard let last = lastTouchAngle else {
-                                lastTouchAngle = touch
-                                return
-                            }
-                            var delta = touch - last
-                            if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
-                            lastTouchAngle = touch
-
-                            let newAngle = min(DialHaptics.maxDegrees, max(DialHaptics.minDegrees, scrubAngleDegrees + delta))
-                            if let kind = DialHaptics.event(from: scrubAngleDegrees, to: newAngle) {
-                                ReportHaptics.send(kind, enabled: hapticsEnabled)
-                            }
-                            scrubAngleDegrees = newAngle
-                        }
-                        .onEnded { _ in
-                            guard isScrubbing else { return }
-                            ReportHaptics.send(.release, enabled: hapticsEnabled)
-                            lastTouchAngle = nil
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
-                                scrubAngleDegrees = naturalDegrees()
-                                isScrubbing = false
-                            }
-                        }
-
-                    // Ring-wide scrub band so dragging anywhere on the dial ring triggers scrubbing & haptics.
-                    Circle()
-                        .stroke(Color.white.opacity(0.001), lineWidth: 44)
-                        .frame(width: 172, height: 172)
-                        .contentShape(Circle().stroke(lineWidth: 44))
-                        .highPriorityGesture(scrubGesture)
-
-                    let pipAngleDeg = isWork ? (-90.0 + currentDeg) : (-90.0 - absDeg)
-                    let rad = pipAngleDeg * .pi / 180.0
-                    ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(0.001))
-                            .frame(width: 56, height: 56)
-                        Circle()
-                            .fill(Color.white)
-                            .overlay(Circle().strokeBorder(activeColor, lineWidth: 2))
-                            .frame(width: 16, height: 16)
-                    }
-                    .contentShape(Circle())
-                    .offset(x: radius * CGFloat(cos(rad)), y: radius * CGFloat(sin(rad)))
-                    .highPriorityGesture(scrubGesture)
-                    .accessibilityElement()
-                    .accessibilityLabel("Ratio handle. Drag around the ring to preview the ratio")
-                    .accessibilityValue(ratioDisplayString)
-
-                    VStack(spacing: 4) {
-                        Text(ratioDisplayString)
-                            .font(ReportBrandTheme.roundedMetricFont(size: 44, weight: .heavy))
-                            .foregroundStyle(ReportBrandTheme.textPrimary)
-                            .lineLimit(1)
-
-                        Text(badge.text)
-                            .font(ReportBrandTheme.displayFont(size: 10, weight: .bold))
-                            .tracking(1.0)
-                            .foregroundStyle(badge.color)
-                    }
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .coordinateSpace(name: "ratioDial")
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 204)
-
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Work Time")
-                        .font(ReportBrandTheme.captionFont(size: 12, weight: .medium))
+                HStack {
+                    Text("Daily Ratio")
+                        .font(ReportBrandTheme.captionFont(size: 14, weight: .medium))
                         .foregroundStyle(ReportBrandTheme.textSecondary)
-                    Text(ReportActivityAggregator.formatMinutes(durations.work))
-                        .font(ReportBrandTheme.roundedMetricFont(size: 17, weight: .bold))
-                        .foregroundStyle(isWork ? ReportBrandTheme.workGreen : ReportBrandTheme.textPrimary)
-                }
 
-                Spacer()
+                    Spacer()
 
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text("Relax Time")
-                        .font(ReportBrandTheme.captionFont(size: 12, weight: .medium))
-                        .foregroundStyle(ReportBrandTheme.textSecondary)
-                    Text(ReportActivityAggregator.formatMinutes(durations.relax))
-                        .font(ReportBrandTheme.roundedMetricFont(size: 17, weight: .bold))
-                        .foregroundStyle(!isWork ? ReportBrandTheme.alertRed : ReportBrandTheme.textPrimary)
+                    HStack(spacing: 4) {
+                        Image(systemName: hasActivity ? (isWorkLead ? "arrow.up.right" : "arrow.down.right") : "clock")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(hasActivity
+                             ? (deviceCount > 1 ? "All \(deviceCount) Devices" : "Active Today")
+                             : "Awaiting Activity")
+                            .font(ReportBrandTheme.captionFont(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(hasActivity
+                                     ? (isWorkLead ? ReportBrandTheme.workGreen : ReportBrandTheme.alertRed)
+                                     : ReportBrandTheme.textSecondary)
                 }
-            }
-            .padding(.top, 4)
-            .overlay(alignment: .top) {
-                Rectangle().fill(ReportBrandTheme.divider).frame(height: 0.5)
+                .lineLimit(1)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .frame(width: max(0, layout.card.width - 32), height: DialCardLayout.headerHeight)
+                .offset(x: layout.card.minX + 16, y: layout.card.minY + DialCardLayout.padding)
+
+                DialFace(
+                    degrees: degrees,
+                    ratioText: ratioDisplayString,
+                    badgeText: statusBadge.text,
+                    badgeColor: statusBadge.color,
+                    layout: layout,
+                    style: .report(scale: layout.scale)
+                )
+                .position(layout.ringCenter)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Daily ratio")
+                .accessibilityValue("\(ratioDisplayString), \(statusBadge.text)")
+
+                HStack {
+                    sideFigure("Work", minutes: workMinutes, alignment: .leading,
+                               color: isWorkLead ? ReportBrandTheme.workGreen : ReportBrandTheme.textPrimary)
+                    Spacer()
+                    sideFigure("Relax", minutes: relaxMinutes, alignment: .trailing,
+                               color: isWorkLead ? ReportBrandTheme.textPrimary : ReportBrandTheme.alertRed)
+                }
+                .frame(width: max(0, layout.card.width - 2 * DialCardLayout.padding))
+                .position(layout.ringCenter)
             }
         }
-        .padding(20)
-        .background(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(ReportBrandTheme.surfaceGraphite)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(ReportBrandTheme.cardBorder, lineWidth: 0.5)
+    }
+
+    private func sideFigure(_ title: String, minutes: Int, alignment: HorizontalAlignment, color: Color) -> some View {
+        VStack(alignment: alignment, spacing: 3) {
+            Text(title)
+                .font(ReportBrandTheme.captionFont(size: 12, weight: .medium))
+                .foregroundStyle(ReportBrandTheme.textSecondary)
+            Text(ReportActivityAggregator.formatMinutes(minutes))
+                .font(ReportBrandTheme.roundedMetricFont(size: 17, weight: .bold))
+                .foregroundStyle(color)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(width: DialCardLayout.sideColumn - 4, alignment: Alignment(horizontal: alignment, vertical: .center))
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension DialFaceStyle {
+    static func report(scale: CGFloat) -> DialFaceStyle {
+        DialFaceStyle(
+            ratioFont: ReportBrandTheme.roundedMetricFont(size: 44 * scale, weight: .heavy),
+            badgeFont: ReportBrandTheme.displayFont(size: max(9, 10 * scale), weight: .bold),
+            textPrimary: ReportBrandTheme.textPrimary,
+            divider: ReportBrandTheme.divider,
+            work: ReportBrandTheme.workGreen,
+            relax: ReportBrandTheme.alertRed
         )
     }
 }
