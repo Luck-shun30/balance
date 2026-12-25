@@ -1,6 +1,6 @@
 # Balance — App Store readiness checklist
 
-Planning only. No code for this list has been changed.
+Planning list. Items ticked below are done in the project.
 This list is specific to Balance: an iOS app that reads Screen Time through
 Family Controls, Device Activity, a report extension and Home Screen widgets.
 
@@ -10,8 +10,8 @@ Family Controls, Device Activity, a report extension and Home Screen widgets.
 
 Checked against Apple's documentation on 2026-12-25.
 
-- [ ] **Settle the app name and the bundle IDs (section 2) before you send anything.**
-  Each request is tied to one bundle ID, and Apple says to re-request special
+- [ ] **Settle the app name before you send anything.** The bundle IDs are final
+  (section 2). Each request is tied to one bundle ID, and Apple says to re-request special
   entitlements after a bundle ID change
   ([Changing the bundle identifier](https://developer.apple.com/documentation/xcode/changing-the-bundle-identifier)).
 - [ ] **Register the final App IDs** in Certificates, Identifiers & Profiles, with
@@ -40,12 +40,9 @@ Checked against Apple's documentation on 2026-12-25.
   four business days to more than a month, so do not set a release date yet.
 - [ ] **State the Screen Time reason clearly in each request.** Balance shows a
   Work-to-Relax ratio. It does not block apps or set limits. Say this in the form.
-- [ ] **Limit the reports to the person's own data before you claim that Balance
-  shows nobody else's.** Four `DeviceActivityFilter` calls (three in
-  `ScreenTimeService.swift`, one in `AppClassificationSheet.swift`) pass `users: .all`. Apple defines that as
-  [all users the current iCloud user has permission to report on](https://developer.apple.com/documentation/deviceactivity/deviceactivityfilter/users-swift.struct),
-  which can include children in a Family Sharing group. The initializer without
-  `users` filters for the current user.
+- [x] **Limit the reports to the person's own data.** Every `DeviceActivityFilter`
+  now filters for the current user, on all of their devices. Before, `users: .all`
+  could include children in a Family Sharing group.
 - [ ] **Do not request `com.apple.developer.family-controls.app-and-website-usage`.**
   It is a separate entitlement for direct data access. Balance does not use it.
 - [ ] **Keep the reviewer demo path.** App Review must be able to use the app
@@ -53,28 +50,22 @@ Checked against Apple's documentation on 2026-12-25.
 
 ## 2. Identifiers and build settings
 
-Current IDs in `project.pbxproj` (Debug and Release match) and the proposed final
-IDs. **Proposed, not decided. Nothing in the project has been changed.**
+Final IDs, chosen by Lakshan on 2026-12-24 and set in the project:
 
-| Target | Current | Proposed |
+| Target | Old | Final |
 | --- | --- | --- |
 | `Balance` | `com.projectstreak.balance.dev` | `com.projectstreak.balance` |
 | `BalanceActivityReport` | `com.projectstreak.balance.dev.activityreport` | `com.projectstreak.balance.activityreport` |
 | `BalanceDeviceMonitor` | `com.projectstreak.balance.dev.devicemonitor` | `com.projectstreak.balance.devicemonitor` |
 | `BalanceWidgetsExtension` | `com.projectstreak.balance.dev.balancewidgets` | `com.projectstreak.balance.widgets` |
-| `BalanceTests` | `balance.BalanceTests` | No change needed |
-| `BalanceUITests` | `balance.BalanceUITests` | No change needed |
 | App Group | `group.com.projectstreak.balance.dev` | `group.com.projectstreak.balance` |
 
-- [ ] **Choose the final IDs.** The bundle ID cannot change after the first build is
-  uploaded to App Store Connect. People do not see it in the store, so it can stay
-  `balance` even if the store name changes.
-- [ ] **Change every target together.** Each extension ID must start with the app's ID.
-- [ ] **Rename the App Group everywhere:** all five entitlements files
-  (`Balance-FamilyControls.entitlements` is not used by a target but holds it too)
-  and three constants: `AppDataStore.swift`, `WidgetModels.swift` and
-  `ScreenTimeMonitorBridge.swift`. Data in the old group does not move, so
-  development installs start empty.
+The test targets keep `balance.BalanceTests` and `balance.BalanceUITests`.
+
+- [x] **Change every target and the App Group together.** Development installs start
+  empty, because data in the old App Group does not move.
+- [ ] **Build once on a device** so that Xcode registers the new IDs and App Group. The
+  bundle ID cannot change after the first build is uploaded to App Store Connect.
 - [ ] **Set the version.** Marketing version 1.0.0, build number 1, and raise the
   build number on every upload.
 - [ ] **Decide the deployment target.** It is iOS 26.5 for the app and 17.0 for the
@@ -152,8 +143,7 @@ IDs. **Proposed, not decided. Nothing in the project has been changed.**
   the Screen Time screen that opens from Settings. Test that path on a release build,
   or add a sample choice to onboarding, and then write the exact steps here.
 - [ ] **Say what the app does and does not do.** Balance reads totals and shows a
-  ratio. It does not block apps or set limits. Add "or report on another person" only
-  after the `users: .all` change in section 1.
+  ratio. It does not block apps, set limits, or report on another person.
 - [ ] **Add the demo account or build flag** the review notes mention, so both
   agree.
 
@@ -196,8 +186,8 @@ rule, but a reviewer who cannot read the numbers will reject the app.
 - Where it goes: nowhere. No account, no server, no analytics, no advertising, no
   third-party SDK. Data is stored in the app container and in an App Group used by
   the app, its widgets and its report extension on the same device.
-- What is not done: no app blocking, no downtime schedules, no limits. "No reports on
-  another person" is true only after the `users: .all` change in section 1. Balance is a personal dashboard, not parental control.
+- What is not done: no app blocking, no downtime schedules, no limits, no reports
+  on another person. Balance is a personal dashboard, not parental control.
 - Deletion: Settings > Reset Local Data resets the app's own store. It does **not**
   yet clear the saved app selections, category overrides or the monitor's daily log
   in the App Group (`deleteAllLocalData` in `AppDataStore.swift`). Fix that before the

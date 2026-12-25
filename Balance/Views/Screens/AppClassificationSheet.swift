@@ -230,7 +230,6 @@ public struct AppClassificationSheet: View {
         let start = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: end)) ?? end
         return DeviceActivityFilter(
             segment: .daily(during: DateInterval(start: start, end: end)),
-            users: .all,
             devices: .all
         )
     }

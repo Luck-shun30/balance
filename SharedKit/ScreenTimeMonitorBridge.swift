@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Shared App Group Constants & Monitor Data Bridge
 
 public enum ScreenTimeSharedConstants {
-    public static let appGroupIdentifier = "group.com.projectstreak.balance.dev"
+    public static let appGroupIdentifier = "group.com.projectstreak.balance"
 
     public static let workSelectionKey = "com.projectstreak.workrelaxratio.familySelection.work.v2"
     public static let relaxSelectionKey = "com.projectstreak.workrelaxratio.familySelection.relax.v2"
