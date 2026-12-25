@@ -86,7 +86,7 @@ Family Controls, Device Activity, a report extension and Home Screen widgets.
   - iPad 13-inch (required while iPad is supported)
   Show: Overview dial, the Classify / Split Time sheet, Trends, Goals, the widget.
 - [ ] **App preview video** (optional).
-- [ ] **App icon**: 1024×1024, no transparency, no rounded corners baked in.
+- [x] **App icon**: 1024×1024, no transparency, no rounded corners baked in.
 
 ## 6. Build and upload
 
