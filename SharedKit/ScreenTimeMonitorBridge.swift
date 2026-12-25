@@ -1454,31 +1454,26 @@ public enum WidgetFaceFormatting {
 }
 
 public enum BalanceWidgetFaceTheme {
-    public static let background = Color.black
-    public static let raised = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0)
-    public static let work = Color(red: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0)
+    // Widget faces are dark in both appearances. Values live in `BalanceDesign`.
+    public static let background = BalanceDesign.Dark.ground
+    public static let raised = BalanceDesign.Dark.raised
+    public static let work = BalanceDesign.Dark.work
     /// Relax carries the alert red, the same signal the app uses for Relax time and warnings.
-    public static let relax = Color(red: 255.0 / 255.0, green: 69.0 / 255.0, blue: 58.0 / 255.0)
+    public static let relax = BalanceDesign.Dark.relax
     public static let alert = relax
-    public static let accent = Color(red: 10.0 / 255.0, green: 132.0 / 255.0, blue: 255.0 / 255.0)
-    public static let textPrimary = Color.white
-    public static let textSecondary = Color(red: 160.0 / 255.0, green: 165.0 / 255.0, blue: 175.0 / 255.0)
-    public static let border = Color.white.opacity(0.12)
-    public static let divider = Color.white.opacity(0.08)
+    public static let accent = BalanceDesign.Dark.action
+    public static let textPrimary = BalanceDesign.Dark.ink
+    public static let textSecondary = BalanceDesign.Dark.ink2
+    public static let border = BalanceDesign.Dark.rule
+    public static let divider = BalanceDesign.Dark.rule
 
+    /// SF Pro at a fixed size: a widget face has a fixed canvas.
     public static func label(size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        let name: String
-        switch weight {
-        case .black, .heavy, .bold: name = "Inter-Bold"
-        case .semibold: name = "Inter-SemiBold"
-        case .medium: name = "Inter-Medium"
-        default: name = "Inter-Regular"
-        }
-        return Font.custom(name, size: size)
+        Font.system(size: size, weight: weight)
     }
 
     public static func metric(size: CGFloat) -> Font {
-        Font.custom("BarlowCondensed-Bold", size: size).monospacedDigit()
+        BalanceDesign.number(size: size)
     }
 }
 
@@ -1943,9 +1938,11 @@ public enum HapticLog {
 
 /// Detent rules shared by the live Overview's host dial and the local dial.
 public enum DialHaptics {
-    public static let minDegrees = -300.0
-    public static let maxDegrees = 330.0
-    public static let detentDegrees = 10.0
+    /// The ends of a spin, just short of the top on either side.
+    public static let minDegrees = 4.0
+    public static let maxDegrees = 356.0
+    /// 1 : 1, with the handle at the bottom.
+    public static let boundaryDegrees = 180.0
 
     /// The feedback owed for moving the dial from `old` to `new`, or nil for none.
     /// An end stop wins over the 1:1 boundary, which wins over a plain detent.
@@ -1953,9 +1950,17 @@ public enum DialHaptics {
         if (new >= maxDegrees && old < maxDegrees) || (new <= minDegrees && old > minDegrees) {
             return .endStop
         }
-        if (old >= 0) != (new >= 0) { return .boundary }
-        if floor(old / detentDegrees) != floor(new / detentDegrees) { return .detent }
+        if (old >= boundaryDegrees) != (new >= boundaryDegrees) { return .boundary }
+        if detentStep(degrees: old) != detentStep(degrees: new) { return .detent }
         return nil
+    }
+
+    /// Counts ratio ticks: every 0.1 below 3 : 1, every 0.5 from there up.
+    private static func detentStep(degrees: Double) -> Int {
+        let ratio = DialMapping.ratio(degrees: min(maxDegrees, max(0, degrees)))
+        // The nudge keeps a ratio that lands on a step from rounding down past it.
+        if ratio < 3 { return Int((ratio * 10 + 1e-9).rounded(.down)) }
+        return 30 + Int(((ratio - 3) * 2 + 1e-9).rounded(.down))
     }
 }
 
@@ -1991,24 +1996,27 @@ public struct DialHapticThrottle {
 // the app while a finger spins it (preview). Everything both sides must agree on lives
 // here, so the two drawings land on the same pixels.
 
-/// Angle <-> ratio mapping. 0° is the top, clockwise (work) is positive.
+/// Angle <-> ratio mapping. The work arc starts at the top and runs clockwise for
+/// work / (work + relax) of the circle, so 1 : 1 is at the bottom.
 public enum DialMapping {
+    /// Work over relax at `degrees`. Infinite at 360.
+    public static func ratio(degrees: Double) -> Double {
+        degrees >= 360 ? .infinity : max(0, degrees) / (360 - max(0, degrees))
+    }
+
     public static func ratioText(degrees: Double) -> String {
-        if degrees >= 0 {
-            return String(format: "%.1f : 1", 1.0 + degrees / 80.0)
-        }
-        let ratio = max(0.0, 1.0 - abs(degrees) / 300.0)
+        let ratio = ratio(degrees: degrees)
+        guard ratio.isFinite else { return "—" }
         return ratio < 0.05 ? "< 0.1 : 1" : String(format: "%.1f : 1", ratio)
     }
 
-    /// The resting position of the ring for a day's totals.
-    public static func degrees(workMinutes: Int, relaxMinutes: Int) -> Double {
-        guard workMinutes + relaxMinutes > 0 else { return 0 }
-        let ratio = Double(workMinutes) / Double(max(1, relaxMinutes))
-        if workMinutes >= relaxMinutes {
-            return min(DialHaptics.maxDegrees, max(0, (ratio - 1) * 80))
-        }
-        return -min(-DialHaptics.minDegrees, max(0, (1 - ratio) * 300))
+    /// The resting position of the ring for a day's totals, from 0 (all relax) to
+    /// 360 (all work). Nil when there is no time to split.
+    public static func degrees(workMinutes: Int, relaxMinutes: Int) -> Double? {
+        let work = max(0, workMinutes)
+        let total = work + max(0, relaxMinutes)
+        guard total > 0 else { return nil }
+        return 360 * Double(work) / Double(total)
     }
 
     /// Where a finger is around `center`, in (-180, 180].
@@ -2018,12 +2026,12 @@ public enum DialMapping {
 }
 
 /// One drag of the host dial. The handle sits under the finger (absolute angle). The
-/// finger is followed across turns, so crossing the bottom never flips work to relax.
+/// finger is followed across turns, so neither the top nor the bottom makes it jump.
 public struct DialSpin: Equatable {
     private var raw: Double
 
     public init(fingerDegrees: Double) {
-        raw = fingerDegrees
+        raw = fingerDegrees < 0 ? fingerDegrees + 360 : fingerDegrees
     }
 
     public var degrees: Double {
@@ -2053,8 +2061,15 @@ public struct DialCardLayout: Equatable {
 
     public let card: CGRect
     public let ringCenter: CGPoint
-    /// Outer dashed ring.
+    /// The frame of the whole dial.
     public let diameter: CGFloat
+
+    /// A dial of a given size, for a card that lays itself out.
+    public init(diameter: CGFloat) {
+        card = .zero
+        ringCenter = CGPoint(x: diameter / 2, y: diameter / 2)
+        self.diameter = diameter
+    }
 
     public init(size: CGSize) {
         card = CGRect(
@@ -2103,35 +2118,57 @@ public struct DialFaceStyle {
     let divider: Color
     let work: Color
     let relax: Color
+    /// What the dial sits on. It rims the handle, which makes the gap between the arcs.
+    let surface: Color
 
-    public init(ratioFont: Font, badgeFont: Font, textPrimary: Color, divider: Color, work: Color, relax: Color) {
+    public init(
+        ratioFont: Font,
+        badgeFont: Font,
+        textPrimary: Color,
+        divider: Color,
+        work: Color,
+        relax: Color,
+        surface: Color = BalanceDesign.surface
+    ) {
         self.ratioFont = ratioFont
         self.badgeFont = badgeFont
         self.textPrimary = textPrimary
         self.divider = divider
         self.work = work
         self.relax = relax
+        self.surface = surface
     }
 }
 
-/// Ring, handle and centre text.
+/// The ring that work and relax share, its handle and the centre text.
 public struct DialFace: View {
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hasAppeared = false
 
-    let degrees: Double
+    private static let lineWidth: CGFloat = 12
+    private static let topGap: CGFloat = 3
+
+    let degrees: Double?
     let ratioText: String
     let badgeText: String
     let badgeColor: Color
     let layout: DialCardLayout
     let style: DialFaceStyle
+    let growsIn: Bool
+    let animatesChanges: Bool
 
+    /// `degrees` is the work share of the circle, or nil for no data: an empty track,
+    /// no handle and only `badgeText`. `growsIn` draws both arcs out from the top on
+    /// first appearance. Pass `animatesChanges: false` while a finger drives the value.
     public init(
-        degrees: Double,
+        degrees: Double?,
         ratioText: String,
         badgeText: String,
         badgeColor: Color,
         layout: DialCardLayout,
-        style: DialFaceStyle
+        style: DialFaceStyle,
+        growsIn: Bool = false,
+        animatesChanges: Bool = true
     ) {
         self.degrees = degrees
         self.ratioText = ratioText
@@ -2139,66 +2176,98 @@ public struct DialFace: View {
         self.badgeColor = badgeColor
         self.layout = layout
         self.style = style
+        self.growsIn = growsIn
+        self.animatesChanges = animatesChanges
     }
 
     public var body: some View {
-        let absDeg = abs(degrees)
-        let isWork = degrees >= 0
-        let active = isWork ? style.work : style.relax
         let track = layout.trackDiameter
-        let pip = (isWork ? -90 + degrees : -90 - absDeg) * .pi / 180
 
         ZStack {
-            Circle()
-                .stroke(style.divider, style: StrokeStyle(lineWidth: 5, dash: [2, 6]))
-                .frame(width: layout.diameter, height: layout.diameter)
-
-            Capsule()
-                .fill(style.textPrimary.opacity(0.45))
-                .frame(width: 3, height: 9)
-                .offset(y: -track / 2)
-
-            Circle()
-                .stroke(
-                    colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07),
-                    style: StrokeStyle(lineWidth: 12, lineCap: .round)
-                )
-                .frame(width: track, height: track)
-
-            if absDeg > 1 {
-                Circle()
-                    .trim(from: 0, to: min(0.95, max(0.015, absDeg / 360)))
-                    .stroke(active, style: StrokeStyle(lineWidth: 12, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .scaleEffect(x: isWork ? 1 : -1, y: 1)
-                    .frame(width: track, height: track)
-            }
-
-            Circle()
-                .fill(Color.white)
-                .overlay(Circle().strokeBorder(active, lineWidth: 2))
-                .frame(width: 16, height: 16)
-                .offset(x: track / 2 * cos(pip), y: track / 2 * sin(pip))
+            ring(track: track)
 
             VStack(spacing: 4) {
-                Text(ratioText)
-                    .font(style.ratioFont)
-                    .foregroundStyle(style.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.4)
+                if degrees != nil {
+                    Text(ratioText)
+                        .font(style.ratioFont)
+                        .foregroundStyle(style.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
+                }
 
                 Text(badgeText)
                     .font(style.badgeFont)
-                    .tracking(1.0)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(badgeColor)
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
             }
             .frame(width: max(0, track - 24))
+            .animation(animatesChanges
+                       ? BalanceMotion.animation(BalanceMotion.settle, reduceMotion: reduceMotion, fades: true)
+                       : nil,
+                       value: ratioText)
         }
         .frame(width: layout.diameter, height: layout.diameter)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .onAppear {
+            guard growsIn, !hasAppeared else { return }
+            withAnimation(BalanceMotion.animation(BalanceMotion.arrive, reduceMotion: reduceMotion, fades: true)) {
+                hasAppeared = true
+            }
+        }
+    }
+
+    private func ring(track: CGFloat) -> some View {
+        let isWaiting = growsIn && !hasAppeared
+        // Reduce Motion fades the finished ring in instead of growing it.
+        let progress: Double = isWaiting && !reduceMotion ? 0 : 1
+        let angle = min(360, max(0, degrees ?? 0))
+        let isShared = angle > 0 && angle < 360
+        // Round caps reach half a line width past each end.
+        let inset = isShared && track > 0
+            ? Double((Self.lineWidth + Self.topGap) / track) * 180 / .pi
+            : 0
+        let workEnd = max(inset, angle)
+        let relaxStart = min(360 - inset, angle)
+
+        return ZStack {
+            Circle()
+                .stroke(style.divider, lineWidth: Self.lineWidth)
+                .opacity(degrees == nil ? 1 : 1 - progress)
+
+            if degrees != nil {
+                ZStack {
+                    arc(from: inset, to: inset + (workEnd - inset) * progress, color: style.work)
+                        .opacity(workEnd > inset ? progress : 0)
+                    arc(from: 360 - inset - (360 - inset - relaxStart) * progress, to: 360 - inset, color: style.relax)
+                        .opacity(relaxStart < 360 - inset ? progress : 0)
+
+                    Circle()
+                        .fill(style.textPrimary)
+                        .frame(width: 14, height: 14)
+                        .padding(3)
+                        .background(Circle().fill(style.surface))
+                        .offset(y: -track / 2)
+                        .rotationEffect(.degrees(angle))
+                        .opacity(progress)
+                }
+                .opacity(isWaiting && reduceMotion ? 0 : 1)
+            }
+        }
+        .frame(width: track, height: track)
+        .animation(animatesChanges
+                   ? BalanceMotion.animation(BalanceMotion.settle, reduceMotion: reduceMotion)
+                   : nil,
+                   value: degrees)
+    }
+
+    private func arc(from start: Double, to end: Double, color: Color) -> some View {
+        Circle()
+            .trim(from: start / 360, to: end / 360)
+            .stroke(color, style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round))
+            .rotationEffect(.degrees(-90))
     }
 }
 

@@ -366,10 +366,11 @@ private struct HostDialSpinOverlay: View {
             DialFace(
                 degrees: degrees,
                 ratioText: DialMapping.ratioText(degrees: degrees),
-                badgeText: degrees >= 0 ? "WORK DOMINANT (+)" : "RELAX DOMINANT (−)",
-                badgeColor: degrees >= 0 ? BrandTheme.workGreen : BrandTheme.alertRed,
+                badgeText: "Preview",
+                badgeColor: degrees >= DialHaptics.boundaryDegrees ? BrandTheme.workGreen : BrandTheme.alertRed,
                 layout: layout,
-                style: .host(scale: layout.scale)
+                style: .host(scale: layout.scale),
+                animatesChanges: false
             )
         }
     }
@@ -379,7 +380,7 @@ private extension DialFaceStyle {
     static func host(scale: CGFloat) -> DialFaceStyle {
         DialFaceStyle(
             ratioFont: BrandTheme.roundedMetricFont(size: 44 * scale, weight: .heavy),
-            badgeFont: BrandTheme.displayFont(size: max(9, 10 * scale), weight: .bold),
+            badgeFont: BrandTheme.displayFont(size: max(11, 13 * scale), weight: .semibold),
             textPrimary: BrandTheme.textPrimary,
             divider: BrandTheme.divider,
             work: BrandTheme.workGreen,
@@ -399,8 +400,8 @@ private struct DialDebugPlaceholder: View {
                     .frame(width: layout.card.width, height: layout.card.height)
                     .offset(x: layout.card.minX, y: layout.card.minY)
                 DialFace(
-                    degrees: 72,
-                    ratioText: DialMapping.ratioText(degrees: 72),
+                    degrees: 240,
+                    ratioText: DialMapping.ratioText(degrees: 240),
                     badgeText: "PLACEHOLDER",
                     badgeColor: BrandTheme.textSecondary,
                     layout: layout,
@@ -415,34 +416,23 @@ private struct DialDebugPlaceholder: View {
 // MARK: - Isolated 120Hz Interactive Dial Card
 
 private struct DailyRatioDialCard: View {
-    @Environment(\.colorScheme) private var colorScheme
     let report: PeriodReportSummary
 
     @State private var isScrubbing: Bool = false
     @State private var scrubAngleDegrees: Double = 0.0
     @State private var lastTouchAngle: Double? = nil
 
-    private func naturalReportDegrees() -> Double {
-        let work = report.totalWorkMinutes
-        let relax = report.totalRelaxMinutes
-        let total = work + relax
-        guard total > 0 else { return 0.0 }
-
-        if work >= relax {
-            let ratio = Double(work) / Double(max(1, relax))
-            return min(330.0, max(0.0, (ratio - 1.0) * 80.0))
-        } else {
-            let decimalRatio = Double(work) / Double(max(1, relax))
-            return -min(300.0, max(0.0, (1.0 - decimalRatio) * 300.0))
-        }
+    /// Nil when there is no time to split.
+    private func naturalReportDegrees() -> Double? {
+        DialMapping.degrees(workMinutes: report.totalWorkMinutes, relaxMinutes: report.totalRelaxMinutes)
     }
 
     private var currentAngleDegrees: Double {
-        isScrubbing ? scrubAngleDegrees : naturalReportDegrees()
+        isScrubbing ? scrubAngleDegrees : (naturalReportDegrees() ?? DialHaptics.boundaryDegrees)
     }
 
     private var isWorkDominant: Bool {
-        currentAngleDegrees >= 0
+        currentAngleDegrees >= DialHaptics.boundaryDegrees
     }
 
     /// True when the day has work or relax time. A ratio needs data to exist.
@@ -451,62 +441,37 @@ private struct DailyRatioDialCard: View {
     }
 
     private var ratioDisplayString: String {
-        if isScrubbing {
-            let angle = scrubAngleDegrees
-            if angle >= 0 {
-                let simRatio = 1.0 + (angle / 80.0)
-                return String(format: "%.1f : 1", simRatio)
-            } else {
-                let absDeg = abs(angle)
-                let decimalRatio = max(0.0, 1.0 - (absDeg / 300.0))
-                if decimalRatio < 0.05 {
-                    return "< 0.1 : 1"
-                }
-                return String(format: "%.1f : 1", decimalRatio)
-            }
-        }
-        return report.ratioDisplay
+        isScrubbing ? DialMapping.ratioText(degrees: scrubAngleDegrees) : report.ratioDisplay
     }
 
     private var statusBadge: (text: String, color: Color) {
         // No data must never read as a 1:1 day. Say what is missing instead.
         if !hasAnyActivity {
-            return ("NO ACTIVITY YET", BrandTheme.textSecondary)
+            return ("No activity yet", BrandTheme.textSecondary)
         }
         if report.totalRelaxMinutes <= 0 {
-            return ("NO RELAX TIME YET", BrandTheme.textSecondary)
+            return ("No relax time yet", BrandTheme.textSecondary)
         }
         if report.totalWorkMinutes <= 0 {
-            return ("NO WORK TIME YET", BrandTheme.textSecondary)
+            return ("No work time yet", BrandTheme.textSecondary)
         }
 
-        let angle = currentAngleDegrees
-        let isWork = angle >= 0
-        let absDeg = abs(angle)
-        let color = isWork ? BrandTheme.workGreen : BrandTheme.alertRed
+        let color = isWorkDominant ? BrandTheme.workGreen : BrandTheme.alertRed
 
         if isScrubbing {
-            return (isWork ? "WORK DOMINANT (+)" : "RELAX DOMINANT (−)", color)
+            return ("Preview", color)
         }
-        if absDeg < 2.0 {
-            return ("EVEN SPLIT", BrandTheme.textPrimary.opacity(0.8))
+        if abs(currentAngleDegrees - DialHaptics.boundaryDegrees) < 1 {
+            return ("Even", BrandTheme.textPrimary.opacity(0.8))
         }
-        return (isWork ? "WORK LEADS" : "RELAX LEADS", color)
+        return (isWorkDominant ? "Work leads" : "Relax leads", color)
     }
 
     private var simulatedDurations: (work: Int, relax: Int) {
         if isScrubbing {
             let baseTotal = max(60, report.totalWorkMinutes + report.totalRelaxMinutes)
-            let angle = scrubAngleDegrees
-            let r: Double
-            if angle >= 0 {
-                r = 1.0 + (angle / 80.0)
-            } else {
-                let absDeg = abs(angle)
-                r = max(0.05, 1.0 - (absDeg / 300.0))
-            }
-            let workFrac = r / (r + 1.0)
-            let relaxFrac = 1.0 / (r + 1.0)
+            let workFrac = scrubAngleDegrees / 360.0
+            let relaxFrac = 1.0 - workFrac
             return (
                 Int((Double(baseTotal) * workFrac).rounded()),
                 Int((Double(baseTotal) * relaxFrac).rounded())
@@ -544,10 +509,6 @@ private struct DailyRatioDialCard: View {
 
     var body: some View {
         let currentDeg = currentAngleDegrees
-        let absDeg = abs(currentDeg)
-        let isWork = currentDeg >= 0
-        let activeColor = isWork ? BrandTheme.workGreen : BrandTheme.alertRed
-        let sweepFrac = min(0.95, max(0.015, absDeg / 360.0))
         let badge = statusBadge
         let durations = simulatedDurations
 
@@ -573,55 +534,24 @@ private struct DailyRatioDialCard: View {
                 let radius = trackDiameter / 2.0
 
                 ZStack {
-                    Circle()
-                        .stroke(
-                            BrandTheme.divider,
-                            style: StrokeStyle(lineWidth: 5, dash: [2, 6])
-                        )
-                        .frame(width: ringDiameter, height: ringDiameter)
-
-                    Capsule()
-                        .fill(BrandTheme.textPrimary.opacity(0.45))
-                        .frame(width: 3, height: 9)
-                        .offset(y: -(ringDiameter / 2.0))
-
-                    Circle()
-                        .stroke(
-                            colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07),
-                            style: StrokeStyle(lineWidth: 12, lineCap: .round)
-                        )
-                        .frame(width: trackDiameter, height: trackDiameter)
-
-                    if absDeg > 1.0 {
-                        if isWork {
-                            Circle()
-                                .trim(from: 0, to: CGFloat(sweepFrac))
-                                .stroke(
-                                    BrandTheme.workGreen,
-                                    style: StrokeStyle(lineWidth: 12, lineCap: .round)
-                                )
-                                .rotationEffect(.degrees(-90))
-                                .frame(width: trackDiameter, height: trackDiameter)
-                        } else {
-                            Circle()
-                                .trim(from: 0, to: CGFloat(sweepFrac))
-                                .stroke(
-                                    BrandTheme.alertRed,
-                                    style: StrokeStyle(lineWidth: 12, lineCap: .round)
-                                )
-                                .rotationEffect(.degrees(-90))
-                                .scaleEffect(x: -1, y: 1)
-                                .frame(width: trackDiameter, height: trackDiameter)
-                        }
-                    }
+                    DialFace(
+                        degrees: hasAnyActivity ? currentDeg : nil,
+                        ratioText: ratioDisplayString,
+                        badgeText: badge.text,
+                        badgeColor: badge.color,
+                        layout: DialCardLayout(diameter: ringDiameter),
+                        style: .host(scale: 1),
+                        growsIn: true,
+                        animatesChanges: !isScrubbing
+                    )
 
                     if hasAnyActivity {
                     let scrubGesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("ratioDial"))
                         .onChanged { val in
                             let touch = pipTouchAngle(val.location, in: dialCenter)
                             if !isScrubbing {
+                                scrubAngleDegrees = min(DialHaptics.maxDegrees, max(DialHaptics.minDegrees, currentAngleDegrees))
                                 isScrubbing = true
-                                scrubAngleDegrees = naturalReportDegrees()
                                 lastTouchAngle = touch
                                 HapticManager.dial(.grab)
                                 return
@@ -645,7 +575,6 @@ private struct DailyRatioDialCard: View {
                             HapticManager.dial(.release)
                             lastTouchAngle = nil
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
-                                scrubAngleDegrees = naturalReportDegrees()
                                 isScrubbing = false
                             }
                         }
@@ -656,41 +585,17 @@ private struct DailyRatioDialCard: View {
                         .contentShape(Circle().stroke(lineWidth: 44))
                         .highPriorityGesture(scrubGesture)
 
-                    let pipAngleDeg = isWork ? (-90.0 + currentDeg) : (-90.0 - absDeg)
-                    let rad = pipAngleDeg * .pi / 180.0
-                    ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(0.001))
-                            .frame(width: 56, height: 56)
-                        Circle()
-                            .fill(Color.white)
-                            .overlay(Circle().strokeBorder(activeColor, lineWidth: 2))
-                            .frame(width: 16, height: 16)
-                    }
-                    .contentShape(Circle())
-                    .offset(x: radius * CGFloat(cos(rad)), y: radius * CGFloat(sin(rad)))
-                    .highPriorityGesture(scrubGesture)
-                    .accessibilityElement()
-                    .accessibilityLabel("Ratio handle. Drag around the ring to preview the ratio")
-                    .accessibilityValue(ratioDisplayString)
-                    }
-
-                    VStack(spacing: 4) {
-                        Text(ratioDisplayString)
-                            .font(BrandTheme.roundedMetricFont(size: 44, weight: .heavy))
-                            .foregroundStyle(BrandTheme.textPrimary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.4)
-                            .frame(maxWidth: trackDiameter - 40)
-
-                        Text(badge.text)
-                            .font(BrandTheme.displayFont(size: 10, weight: .bold))
-                            .tracking(1.0)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.7)
-                            .foregroundStyle(badge.color)
-                            .frame(maxWidth: trackDiameter - 40)
+                    // `DialFace` draws the handle. This is its touch target.
+                    let rad = (currentDeg - 90.0) * .pi / 180.0
+                    Circle()
+                        .fill(Color.white.opacity(0.001))
+                        .frame(width: 56, height: 56)
+                        .contentShape(Circle())
+                        .offset(x: radius * CGFloat(cos(rad)), y: radius * CGFloat(sin(rad)))
+                        .highPriorityGesture(scrubGesture)
+                        .accessibilityElement()
+                        .accessibilityLabel("Ratio handle. Drag around the ring to preview the ratio")
+                        .accessibilityValue(ratioDisplayString)
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)

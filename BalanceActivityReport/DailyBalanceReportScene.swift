@@ -1666,7 +1666,7 @@ struct ReportDailyRatioDialCard: View {
     let relaxMinutes: Int
     let deviceCount: Int
 
-    private var degrees: Double {
+    private var degrees: Double? {
         DialMapping.degrees(workMinutes: workMinutes, relaxMinutes: relaxMinutes)
     }
 
@@ -1679,21 +1679,21 @@ struct ReportDailyRatioDialCard: View {
 
     private var statusBadge: (text: String, color: Color) {
         // No data must never read as a 1:1 day.
-        if workMinutes + relaxMinutes <= 0 {
-            return ("NO ACTIVITY YET", ReportBrandTheme.textSecondary)
+        guard let degrees else {
+            return ("No activity yet", ReportBrandTheme.textSecondary)
         }
         if relaxMinutes <= 0 {
-            return ("NO RELAX TIME YET", ReportBrandTheme.textSecondary)
+            return ("No relax time yet", ReportBrandTheme.textSecondary)
         }
         if workMinutes <= 0 {
-            return ("NO WORK TIME YET", ReportBrandTheme.textSecondary)
+            return ("No work time yet", ReportBrandTheme.textSecondary)
         }
-        if abs(degrees) < 2.0 {
-            return ("EVEN SPLIT", ReportBrandTheme.textPrimary.opacity(0.8))
+        if abs(degrees - DialHaptics.boundaryDegrees) < 1 {
+            return ("Even", ReportBrandTheme.textPrimary.opacity(0.8))
         }
-        return degrees >= 0
-            ? ("WORK LEADS", ReportBrandTheme.workGreen)
-            : ("RELAX LEADS", ReportBrandTheme.alertRed)
+        return degrees > DialHaptics.boundaryDegrees
+            ? ("Work leads", ReportBrandTheme.workGreen)
+            : ("Relax leads", ReportBrandTheme.alertRed)
     }
 
     var body: some View {
@@ -1742,12 +1742,13 @@ struct ReportDailyRatioDialCard: View {
                     badgeText: statusBadge.text,
                     badgeColor: statusBadge.color,
                     layout: layout,
-                    style: .report(scale: layout.scale)
+                    style: .report(scale: layout.scale),
+                    growsIn: true
                 )
                 .position(layout.ringCenter)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Daily ratio")
-                .accessibilityValue("\(ratioDisplayString), \(statusBadge.text)")
+                .accessibilityValue(degrees == nil ? statusBadge.text : "\(ratioDisplayString), \(statusBadge.text)")
 
                 HStack {
                     sideFigure("Work", minutes: workMinutes, alignment: .leading,
@@ -1783,7 +1784,7 @@ extension DialFaceStyle {
     static func report(scale: CGFloat) -> DialFaceStyle {
         DialFaceStyle(
             ratioFont: ReportBrandTheme.roundedMetricFont(size: 44 * scale, weight: .heavy),
-            badgeFont: ReportBrandTheme.displayFont(size: max(9, 10 * scale), weight: .bold),
+            badgeFont: ReportBrandTheme.displayFont(size: max(11, 13 * scale), weight: .semibold),
             textPrimary: ReportBrandTheme.textPrimary,
             divider: ReportBrandTheme.divider,
             work: ReportBrandTheme.workGreen,
