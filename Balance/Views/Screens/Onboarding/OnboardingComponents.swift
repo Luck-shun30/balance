@@ -154,10 +154,15 @@ struct OnboardingBalanceBar: View {
         GeometryReader { geo in
             let total = max(1, work + relax)
             HStack(spacing: 2) {
-                Rectangle().fill(BrandTheme.workGreen)
-                    .frame(width: geo.size.width * CGFloat(work) / CGFloat(total))
-                Rectangle().fill(BrandTheme.alertRed)
+                if work > 0 {
+                    Rectangle().fill(BrandTheme.workGreen)
+                        .frame(width: geo.size.width * CGFloat(work) / CGFloat(total))
+                }
+                if relax > 0 {
+                    Rectangle().fill(BrandTheme.alertRed)
+                }
             }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
             .background(BrandTheme.divider)
         }
         .frame(height: 10)

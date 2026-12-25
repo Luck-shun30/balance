@@ -193,6 +193,8 @@ public struct GoalsManagementSheet: View {
                 } label: {
                     Label("Delete", systemImage: "trash")
                 }
+                // The app-wide accent would otherwise turn this blue.
+                .tint(BrandTheme.alertRed)
             }
         }
         .contextMenu {
@@ -345,7 +347,8 @@ public struct GoalsManagementSheet: View {
                     HapticManager.selection()
                     goalToEdit = goal
                 } label: {
-                    Label("Edit", systemImage: "pencil")
+                    // Not Label: inside a List it reserves a wide icon column.
+                    HStack(spacing: 6) { Image(systemName: "pencil"); Text("Edit") }
                         .font(BrandTheme.captionFont(size: 12, weight: .bold))
                         .foregroundStyle(BrandTheme.accentBlue)
                         .padding(.horizontal, 12)
@@ -358,7 +361,10 @@ public struct GoalsManagementSheet: View {
                     HapticManager.selection()
                     store.toggleGoalPause(id: goal.id)
                 } label: {
-                    Label(goal.isActive ? "Pause" : "Resume", systemImage: goal.isActive ? "pause.circle" : "play.circle")
+                    HStack(spacing: 6) {
+                        Image(systemName: goal.isActive ? "pause.circle" : "play.circle")
+                        Text(goal.isActive ? "Pause" : "Resume")
+                    }
                         .font(BrandTheme.captionFont(size: 12, weight: .semibold))
                         .foregroundStyle(BrandTheme.textSecondary)
                 }
