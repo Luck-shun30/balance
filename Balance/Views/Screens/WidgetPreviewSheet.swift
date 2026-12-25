@@ -50,7 +50,7 @@ public struct WidgetPreviewSheet: View {
                                 .foregroundStyle(BrandTheme.textSecondary)
 
                             if store.preferences.activeDataSource == .liveScreenTime {
-                                Text("While Ballast is closed, iOS sends widgets Screen Time in steps, so they show approximate totals. App splits and time on other devices may be missing. Open Ballast for the full report.")
+                                Text("While Moiety is closed, iOS sends widgets Screen Time in steps, so they show approximate totals. App splits and time on other devices may be missing. Open Moiety for the full report.")
                                     .font(BrandTheme.captionFont(size: 12, weight: .regular))
                                     .foregroundStyle(BrandTheme.textSecondary)
                                     .multilineTextAlignment(.center)
