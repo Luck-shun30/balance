@@ -760,6 +760,7 @@ struct AppRoleNativeBottomSheet: View {
         onSelectRole: @escaping (ReportItemRole) -> Void,
         onSplitChange: @escaping (Double?) -> Void = { _ in }
     ) {
+        ReportBrandTheme.applyNavigationTitleFonts()
         self.row = row
         self.displayDurationSeconds = displayDurationSeconds ?? row.durationSeconds
         self.currentRole = currentRole
@@ -930,6 +931,7 @@ struct AppRoleNativeBottomSheet: View {
                                 }
                                 ReportHaptics.tick(.light)
                             }
+                            .font(ReportBrandTheme.secondaryFont(size: 17))
 
                             Spacer()
 
@@ -949,7 +951,7 @@ struct AppRoleNativeBottomSheet: View {
             .navigationTitle(tab == .classify ? "Classify Activity" : "Split Time")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.height((tab == .split ? 520 : 490) + tabBarClearance), .large])
+        .presentationDetents([.height(520 + tabBarClearance), .large])
         .presentationDragIndicator(.visible)
     }
 }

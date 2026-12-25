@@ -13,8 +13,6 @@ public struct TrendsAnalyticsScreen: View {
     @State private var isShowingFullDistribution: Bool = false
     @State private var trendsReloadToken: Int = 0
     @State private var editingAppItem: HostEditableAppItem? = nil
-    @State private var isReportSubpageActive: Bool = false
-    @State private var subpageObserverID: UUID? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Namespace private var rangeNamespace
 
@@ -71,62 +69,42 @@ public struct TrendsAnalyticsScreen: View {
 
     // MARK: - Physical Device Live Screen Time Shell (Native iOS 26 Top Bar Safe Area + Unified Extension ScrollView)
     private func liveExtensionTrendsShell(report: PeriodReportSummary) -> some View {
-        ZStack(alignment: .topTrailing) {
-            EmbeddableTrendsDistributionReportView(
-                startDate: report.startDate,
-                endDate: report.endDate,
-                isExpanded: false,
-                reloadToken: trendsReloadToken
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(BrandTheme.canvasMidnight.ignoresSafeArea())
-
-            if !isReportSubpageActive {
-                Menu {
-                    Button("App Categories", action: onOpenAppClassification)
-                    Button("Manage Goals", action: onOpenGoals)
-                    Button("Add Manual Adjustment", action: onOpenManualAdjustments)
-                    Button("Refresh Screen Time") {
-                        HapticManager.lightTick()
-                        trendsReloadToken += 1
-                        screenTimeService.syncCurrentStatus(into: store)
-                        screenTimeService.syncMonitorEvents(into: store)
-                        store.syncWidgetSnapshot()
+        EmbeddableTrendsDistributionReportView(
+            startDate: report.startDate,
+            endDate: report.endDate,
+            isExpanded: false,
+            reloadToken: trendsReloadToken
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(BrandTheme.canvasMidnight.ignoresSafeArea())
+        // The menu lives in a real bar above the report. Floating it over the report
+        // covered report content, and the extension cannot tell the host to hide it.
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("App Categories", action: onOpenAppClassification)
+                        Button("Manage Goals", action: onOpenGoals)
+                        Button("Add Manual Adjustment", action: onOpenManualAdjustments)
+                        Button("Refresh Screen Time") {
+                            HapticManager.lightTick()
+                            trendsReloadToken += 1
+                            screenTimeService.syncCurrentStatus(into: store)
+                            screenTimeService.syncMonitorEvents(into: store)
+                            store.syncWidgetSnapshot()
+                        }
+                        Button("Settings") {
+                            HapticManager.selection()
+                            store.selectedTab = .settings
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(BrandTheme.textPrimary)
                     }
-                    Button("Settings") {
-                        HapticManager.selection()
-                        store.selectedTab = .settings
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(BrandTheme.textPrimary)
-                        .frame(width: 36, height: 36)
-                        .background(
-                            Circle()
-                                .fill(BrandTheme.surfaceGraphite)
-                                .overlay(Circle().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
-                        )
-                }
-                .accessibilityLabel("Trends menu")
-                .padding(.top, 8)
-                .padding(.trailing, BrandTheme.screenGutter)
+                    .accessibilityLabel("Trends menu")
             }
-        }
-        .toolbar(.hidden, for: .navigationBar)
-        .onAppear {
-            if subpageObserverID == nil {
-                subpageObserverID = ReportSubpageBridge.addObserver { pushed in
-                    isReportSubpageActive = pushed
-                }
-            }
-        }
-        .onDisappear {
-            if let id = subpageObserverID {
-                ReportSubpageBridge.removeObserver(id)
-                subpageObserverID = nil
-            }
-            isReportSubpageActive = false
         }
     }
 

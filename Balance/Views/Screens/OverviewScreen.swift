@@ -20,8 +20,6 @@ public struct OverviewScreen: View {
     @State private var reportReloadToken: Int = 0
     @State private var isShowingFullReport: Bool = false
     @State private var editingAppItem: HostEditableAppItem? = nil
-    @State private var isReportSubpageActive: Bool = false
-    @State private var subpageObserverID: UUID? = nil
 
     public init(
         onOpenAppClassification: @escaping () -> Void,
@@ -106,58 +104,38 @@ public struct OverviewScreen: View {
 
     // MARK: - Physical Device Live Screen Time Shell (Native iOS 26 Top Bar Safe Area + Unified Extension ScrollView)
     private var liveExtensionOverviewShell: some View {
-        ZStack(alignment: .topTrailing) {
-            EmbeddableScreenTimeReportView(
-                selectedDate: store.overviewSelectedDate,
-                isFullScreen: false,
-                reloadToken: reportReloadToken,
-                sheetIsFlushWithBottom: reportSheetIsFlushWithBottom
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(BrandTheme.canvasMidnight.ignoresSafeArea())
-
-            if !isReportSubpageActive {
-                Menu {
-                    Button("App Categories", action: onOpenAppClassification)
-                    Button("Add Manual Adjustment", action: onOpenManualAdjustments)
-                    Button("Manage Goals", action: onOpenGoals)
-                    Button("Screen Time Info", action: onOpenPermissionsInfo)
-                    Button("Refresh Screen Time") {
-                        HapticManager.lightTick()
-                        reportReloadToken += 1
-                        screenTimeService.syncCurrentStatus(into: store)
-                        screenTimeService.syncMonitorEvents(into: store)
+        EmbeddableScreenTimeReportView(
+            selectedDate: store.overviewSelectedDate,
+            isFullScreen: false,
+            reloadToken: reportReloadToken,
+            sheetIsFlushWithBottom: reportSheetIsFlushWithBottom
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(BrandTheme.canvasMidnight.ignoresSafeArea())
+        // The menu lives in a real bar above the report. Floating it over the report
+        // covered report content, and the extension cannot tell the host to hide it.
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("App Categories", action: onOpenAppClassification)
+                        Button("Add Manual Adjustment", action: onOpenManualAdjustments)
+                        Button("Manage Goals", action: onOpenGoals)
+                        Button("Screen Time Info", action: onOpenPermissionsInfo)
+                        Button("Refresh Screen Time") {
+                            HapticManager.lightTick()
+                            reportReloadToken += 1
+                            screenTimeService.syncCurrentStatus(into: store)
+                            screenTimeService.syncMonitorEvents(into: store)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(BrandTheme.textPrimary)
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(BrandTheme.textPrimary)
-                        .frame(width: 36, height: 36)
-                        .background(
-                            Circle()
-                                .fill(BrandTheme.surfaceGraphite)
-                                .overlay(Circle().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
-                        )
-                }
-                .accessibilityLabel("Overview menu")
-                .padding(.top, 8)
-                .padding(.trailing, BrandTheme.screenGutter)
+                    .accessibilityLabel("Overview menu")
             }
-        }
-        .toolbar(.hidden, for: .navigationBar)
-        .onAppear {
-            if subpageObserverID == nil {
-                subpageObserverID = ReportSubpageBridge.addObserver { pushed in
-                    isReportSubpageActive = pushed
-                }
-            }
-        }
-        .onDisappear {
-            if let id = subpageObserverID {
-                ReportSubpageBridge.removeObserver(id)
-                subpageObserverID = nil
-            }
-            isReportSubpageActive = false
         }
     }
 

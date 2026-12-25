@@ -880,6 +880,11 @@ public struct HostAppNativeRoleSheet: View {
         self._selectedClass = State(initialValue: item.currentClass == .excluded ? .unclassified : item.currentClass)
     }
 
+    /// Same card height as the report's `AppRoleNativeBottomSheet`, which adds
+    /// its tab bar clearance on top. This sheet is above the tab bar, so adds none.
+    /// One height for both tabs: the sheet does not jump when the tab changes.
+    static let detentHeight: CGFloat = 520
+
     private let selectableOptions: [AppCategoryClass] = [.work, .relax, .unclassified]
 
     private func tint(for cls: AppCategoryClass) -> Color {
@@ -887,14 +892,6 @@ public struct HostAppNativeRoleSheet: View {
         case .work: return BrandTheme.workGreen
         case .relax: return BrandTheme.alertRed
         case .unclassified, .excluded: return BrandTheme.textSecondary
-        }
-    }
-
-    private func subtitle(for cls: AppCategoryClass) -> String {
-        switch cls {
-        case .work: return "Counts toward focused work time"
-        case .relax: return "Counts toward leisure & downtime"
-        case .unclassified, .excluded: return "Tracked in Screen Time, excluded from ratio"
         }
     }
 
@@ -928,15 +925,18 @@ public struct HostAppNativeRoleSheet: View {
                         Spacer(minLength: 8)
 
                         Text(DurationFormatting.shortHoursMinutes(minutes: item.durationMinutes))
-                            .font(.subheadline.weight(.semibold))
+                            .font(BrandTheme.secondaryFont(size: 15, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
 
-                    LabeledContent("Counts as") {
+                    LabeledContent {
                         Text(selectedClass.displayName)
-                            .font(.subheadline.weight(.semibold))
+                            .font(BrandTheme.secondaryFont(size: 15, weight: .semibold))
                             .foregroundStyle(tint(for: selectedClass))
+                    } label: {
+                        Text("Counts as")
+                            .font(BrandTheme.secondaryFont(size: 17))
                     }
                 }
 
@@ -959,7 +959,7 @@ public struct HostAppNativeRoleSheet: View {
             .navigationTitle(tab == .classify ? "Classify Activity" : "Split Time")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .presentationDetents([.height(520), .large])
+        .presentationDetents([.height(Self.detentHeight), .large])
         .presentationDragIndicator(.visible)
         .onAppear {
             if let saved = store.workSplitPercent(for: item.stableTokenID) {
@@ -1004,16 +1004,9 @@ public struct HostAppNativeRoleSheet: View {
                             .fill(tint(for: option).opacity(0.14))
                     )
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(option.displayName)
-                        .font(.body)
-                        .foregroundStyle(.primary)
-
-                    Text(subtitle(for: option))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                Text(option.displayName)
+                    .font(BrandTheme.secondaryFont(size: 17))
+                    .foregroundStyle(.primary)
 
                 Spacer(minLength: 4)
 
@@ -1034,10 +1027,10 @@ public struct HostAppNativeRoleSheet: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("WORK")
-                        .font(.caption2.weight(.bold))
+                        .font(BrandTheme.captionFont(size: 11, weight: .bold))
                         .foregroundStyle(BrandTheme.workGreen)
                     Text(DurationFormatting.shortHoursMinutes(minutes: workMinutes))
-                        .font(.title3.weight(.bold))
+                        .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
                         .foregroundStyle(BrandTheme.workGreen)
                         .monospacedDigit()
                 }
@@ -1046,10 +1039,10 @@ public struct HostAppNativeRoleSheet: View {
 
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("RELAX")
-                        .font(.caption2.weight(.bold))
+                        .font(BrandTheme.captionFont(size: 11, weight: .bold))
                         .foregroundStyle(BrandTheme.alertRed)
                     Text(DurationFormatting.shortHoursMinutes(minutes: relaxMinutes))
-                        .font(.title3.weight(.bold))
+                        .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
                         .foregroundStyle(BrandTheme.alertRed)
                         .monospacedDigit()
                 }
@@ -1082,7 +1075,7 @@ public struct HostAppNativeRoleSheet: View {
             .accessibilityValue("\(Int(workPercent.rounded())) percent work")
 
             Text("Slide to set how much of \(DurationFormatting.shortHoursMinutes(minutes: totalMinutes)) counts as work (left) or relax (right).")
-                .font(.footnote)
+                .font(BrandTheme.captionFont(size: 13))
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
@@ -1093,11 +1086,12 @@ public struct HostAppNativeRoleSheet: View {
                 store.setAppWorkSplit(for: item.stableTokenID, workPercent: nil)
                 workPercent = defaultWorkPercent(for: selectedClass)
             }
+            .font(BrandTheme.secondaryFont(size: 17))
 
             Spacer()
 
             Text("\(Int(workPercent.rounded()))% work")
-                .font(.footnote.weight(.semibold))
+                .font(BrandTheme.captionFont(size: 13, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }

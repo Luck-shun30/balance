@@ -116,6 +116,16 @@ enum ReportBrandTheme {
 
     static let screenGutter: CGFloat = 20
 
+    /// The extension is its own process, so the host's title fonts do not reach
+    /// its sheets. Mirrors `BrandTheme.applyNavigationTitleFonts`.
+    static func applyNavigationTitleFonts() {
+        ReportFontRegistration.registerFontsIfNeeded()
+        guard let inline = UIFont(name: "BarlowSemiCondensed-Bold", size: 17) else { return }
+        UINavigationBar.appearance().titleTextAttributes = [
+            .font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: inline)
+        ]
+    }
+
     /// App, site and category names in every report list.
     static var rowNameFont: Font { displayFont(size: AppRowMetrics.nameSize, weight: .semibold) }
 
