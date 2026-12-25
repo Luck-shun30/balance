@@ -134,7 +134,7 @@ public struct WidgetPreviewSheet: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 stepInstructionRow(number: "1", text: "Touch and hold an empty space on your Home Screen until the apps jiggle.")
                                 stepInstructionRow(number: "2", text: "Tap the + button in the top-left corner.")
-                                stepInstructionRow(number: "3", text: "Search for Balance and select Small, Medium, or Large.")
+                                stepInstructionRow(number: "3", text: "Search for Ballast and select Small, Medium, or Large.")
                             }
                         }
                         .graphiteCard(padding: 18, cornerRadius: 20)

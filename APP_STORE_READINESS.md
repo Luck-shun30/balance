@@ -1,7 +1,7 @@
-# Balance — App Store readiness checklist
+# Ballast — App Store readiness checklist
 
 Planning list. Items ticked below are done in the project.
-This list is specific to Balance: an iOS app that reads Screen Time through
+This list is specific to Ballast (the Xcode project and targets are still named Balance): an iOS app that reads Screen Time through
 Family Controls, Device Activity, a report extension and Home Screen widgets.
 
 ---
@@ -10,10 +10,12 @@ Family Controls, Device Activity, a report extension and Home Screen widgets.
 
 Checked against Apple's documentation on 2026-12-25.
 
-- [ ] **Settle the app name before you send anything.** The bundle IDs are final
-  (section 2). Each request is tied to one bundle ID, and Apple says to re-request special
-  entitlements after a bundle ID change
+- [x] **Settle the name and the bundle IDs.** The app is called Ballast (chosen by
+  Lakshan on 2026-12-24). The bundle IDs are in section 2. Each request is tied to one
+  bundle ID, and a bundle ID change means asking again
   ([Changing the bundle identifier](https://developer.apple.com/documentation/xcode/changing-the-bundle-identifier)).
+- [ ] **Reserve "Ballast" in App Store Connect before you send the requests.** Only App
+  Store Connect shows whether the name is free.
 - [ ] **Register the final App IDs** in Certificates, Identifiers & Profiles, with
   the Family Controls and App Groups capabilities. Use explicit IDs, not wildcards.
 - [ ] **Request Family Controls (Distribution) three times: once per target that
@@ -38,7 +40,7 @@ Checked against Apple's documentation on 2026-12-25.
   "Assigned". Click the info button and check that Provisioning Support lists App
   Store distribution. Apple publishes no review time. Developers report from about
   four business days to more than a month, so do not set a release date yet.
-- [ ] **State the Screen Time reason clearly in each request.** Balance shows a
+- [ ] **State the Screen Time reason clearly in each request.** Ballast shows a
   Work-to-Relax ratio. It does not block apps or set limits. Say this in the form.
 - [x] **Limit the reports to the person's own data.** Every `DeviceActivityFilter`
   now filters for the current user, on all of their devices. Before, `users: .all`
@@ -75,11 +77,11 @@ The test targets keep `balance.BalanceTests` and `balance.BalanceUITests`.
 ## 3. Required Info.plist keys (currently missing)
 
 - [ ] **`NSFamilyControlsUsageDescription`** — a short sentence shown when the app
-  asks for Screen Time access. Example: "Balance reads your Screen Time totals to
+  asks for Screen Time access. Example: "Ballast reads your Screen Time totals to
   show your Work to Relax ratio. All data stays on this device."
 - [ ] **`NSSupportsLiveActivities`**: the repo has no ActivityKit code, so leave this
   key out. Add it only if a Live Activity ships before submission.
-- [ ] **Confirm `CFBundleDisplayName`** on the app target is "Balance".
+- [x] **`CFBundleDisplayName`** on the app target is "Ballast".
 - [ ] **Check the four extension Info.plists** (`-Info.plist` files already exist).
 
 ## 4. Privacy — Apple requires these now
@@ -103,12 +105,9 @@ The test targets keep `balance.BalanceTests` and `balance.BalanceUITests`.
 
 ## 5. Store listing content
 
-- [ ] **Choose a more distinct store name.** "Balance" is crowded, including in this
-  app's own area: [Balance: Meditation & Sleep](https://apps.apple.com/us/app/id1361356590)
-  (121K ratings), [Balance: Screen Time Control](https://apps.apple.com/us/app/id6747970375)
-  and [Balance: Focus & Time Tracker](https://apps.apple.com/us/app/id1637311725).
-  Search the USPTO/UK IPO records for the chosen name, then reserve it in App Store
-  Connect. Only App Store Connect shows whether a name is free.
+- [ ] **Check the trademark for "Ballast".** Search the USPTO and UK IPO records. In the
+  US App Store on 2026-12-25, two apps started with the word: a utility (Ballast
+  Finder) and a game (Ballast Descent).
 - [ ] **App name** (30 characters) and **subtitle** (30 characters).
 - [ ] **Description**: what the ratio is, how to read it, that it is private.
 - [ ] **Keywords** (100 characters).

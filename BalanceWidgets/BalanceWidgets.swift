@@ -88,7 +88,7 @@ struct WorkRelaxSmallWidget: Widget {
             SmallWidgetView(snapshot: entry.snapshot)
                 .containerBackground(WidgetTheme.midnight, for: .widget)
         }
-        .configurationDisplayName("Balance")
+        .configurationDisplayName("Ballast")
         .description("Your daily Work to Relax ratio.")
         .supportedFamilies([.systemSmall])
     }
@@ -155,7 +155,7 @@ struct WorkRelaxMediumWidget: Widget {
             MediumWidgetView(snapshot: entry.snapshot)
                 .containerBackground(WidgetTheme.midnight, for: .widget)
         }
-        .configurationDisplayName("Balance (Trends)")
+        .configurationDisplayName("Ballast (Trends)")
         .description("Daily ratio with 7-day trend history.")
         .supportedFamilies([.systemMedium])
     }
@@ -256,7 +256,7 @@ struct WorkRelaxLargeWidget: Widget {
             LargeWidgetView(snapshot: entry.snapshot)
                 .containerBackground(WidgetTheme.midnight, for: .widget)
         }
-        .configurationDisplayName("Balance (Overview)")
+        .configurationDisplayName("Ballast (Overview)")
         .description("Comprehensive Work / Relax dashboard.")
         .supportedFamilies([.systemLarge])
     }

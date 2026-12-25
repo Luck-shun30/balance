@@ -394,7 +394,7 @@ public struct ScreenTimeSetupView: View {
             privacyRow(
                 icon: "eye.slash.fill",
                 title: "No Content Access",
-                detail: "Balance measures app usage durations only. It never reads personal messages, browsing history, or in-app content."
+                detail: "Ballast measures app usage durations only. It never reads personal messages, browsing history, or in-app content."
             )
 
             privacyRow(
