@@ -1,4 +1,3 @@
-import notify
 import os
 import Foundation
 import CryptoKit
@@ -47,6 +46,8 @@ public enum ScreenTimeSharedConstants {
     /// edge. They tell the extension to drop the empty strip it keeps clear.
     public static let reportFlushContextName = "com.projectstreak.workrelaxratio.dailyOverviewFlush"
     public static let appClassesContextName = "com.projectstreak.workrelaxratio.appClasses"
+    /// The pinned dial card alone; the live Overview shows it above the rest.
+    public static let dialContextName = "com.projectstreak.workrelaxratio.dailyDial"
     public static let fullReportContextName = "com.projectstreak.workrelaxratio.dailyFullReport"
     public static let fullReportFlushContextName = "com.projectstreak.workrelaxratio.dailyFullReportFlush"
     public static let trendsDistributionContextName = "com.projectstreak.workrelaxratio.trendsDistribution"
@@ -1930,13 +1931,9 @@ private struct BalanceWidgetLargeSevenDayChart: View {
 // MARK: - Darwin Bridges Between DeviceActivityReport Extension & Host App
 
 public enum ReportHapticKind: String, CaseIterable {
-    case grab = "com.projectstreak.balance.dialHaptic.grab"
-    case detent = "com.projectstreak.balance.dialHaptic.detent"
-    case boundary = "com.projectstreak.balance.dialHaptic.boundary"
-    case endStop = "com.projectstreak.balance.dialHaptic.endStop"
-    case release = "com.projectstreak.balance.dialHaptic.release"
+    case grab, detent, boundary, endStop, release
 
-    public var logName: String { String(describing: self) }
+    public var logName: String { rawValue }
 }
 
 /// Console: subsystem com.projectstreak.balance, category haptics. Never log usage data here.
@@ -1944,7 +1941,7 @@ public enum HapticLog {
     public static let logger = Logger(subsystem: "com.projectstreak.balance", category: "haptics")
 }
 
-/// Detent rules shared by the report extension's dial and the host's dial.
+/// Detent rules shared by the live Overview's host dial and the local dial.
 public enum DialHaptics {
     public static let minDegrees = -300.0
     public static let maxDegrees = 330.0
@@ -1988,43 +1985,248 @@ public struct DialHapticThrottle {
     }
 }
 
-/// The report extension cannot play haptics, so it asks the host to. The signal is a
-/// bare Darwin notification name: no payload, no state, no Screen Time data.
-public enum ReportHapticBridge {
-    private static var isListening = false
-    private static var handler: ((ReportHapticKind) -> Void)?
+// MARK: - Shared Overview Dial
 
-    public static func post(_ kind: ReportHapticKind) {
-        // notify_post reaches the same observers as the CF Darwin center and returns a status.
-        let status = notify_post(kind.rawValue)
-        HapticLog.logger.log("send \(kind.logName, privacy: .public) status=\(status)")
+// The live Overview dial is drawn twice: by the report extension (true ratio) and by
+// the app while a finger spins it (preview). Everything both sides must agree on lives
+// here, so the two drawings land on the same pixels.
+
+/// Angle <-> ratio mapping. 0° is the top, clockwise (work) is positive.
+public enum DialMapping {
+    public static func ratioText(degrees: Double) -> String {
+        if degrees >= 0 {
+            return String(format: "%.1f : 1", 1.0 + degrees / 80.0)
+        }
+        let ratio = max(0.0, 1.0 - abs(degrees) / 300.0)
+        return ratio < 0.05 ? "< 0.1 : 1" : String(format: "%.1f : 1", ratio)
     }
 
-    public static func startHostListener(onEvent: @escaping (ReportHapticKind) -> Void) {
-        handler = onEvent
-        guard !isListening else { return }
-        isListening = true
-        let center = CFNotificationCenterGetDarwinNotifyCenter()
-        HapticLog.logger.log("host listener started")
-        for kind in ReportHapticKind.allCases {
-            CFNotificationCenterAddObserver(
-                center,
-                nil,
-                { _, _, name, _, _ in
-                    guard let raw = name?.rawValue as String?,
-                          let parsed = ReportHapticKind(rawValue: raw) else { return }
-                    HapticLog.logger.log("receive \(parsed.logName, privacy: .public)")
-                    DispatchQueue.main.async {
-                        ReportHapticBridge.handler?(parsed)
-                    }
-                },
-                kind.rawValue as CFString,
-                nil,
-                .deliverImmediately
-            )
+    /// The resting position of the ring for a day's totals.
+    public static func degrees(workMinutes: Int, relaxMinutes: Int) -> Double {
+        guard workMinutes + relaxMinutes > 0 else { return 0 }
+        let ratio = Double(workMinutes) / Double(max(1, relaxMinutes))
+        if workMinutes >= relaxMinutes {
+            return min(DialHaptics.maxDegrees, max(0, (ratio - 1) * 80))
         }
+        return -min(-DialHaptics.minDegrees, max(0, (1 - ratio) * 300))
+    }
+
+    /// Where a finger is around `center`, in (-180, 180].
+    public static func fingerDegrees(_ point: CGPoint, center: CGPoint) -> Double {
+        atan2(point.x - center.x, center.y - point.y) * 180 / .pi
     }
 }
+
+/// One drag of the host dial. The handle sits under the finger (absolute angle). The
+/// finger is followed across turns, so crossing the bottom never flips work to relax.
+public struct DialSpin: Equatable {
+    private var raw: Double
+
+    public init(fingerDegrees: Double) {
+        raw = fingerDegrees
+    }
+
+    public var degrees: Double {
+        min(DialHaptics.maxDegrees, max(DialHaptics.minDegrees, raw))
+    }
+
+    public mutating func move(toFingerDegrees finger: Double) {
+        raw += (finger - raw).remainder(dividingBy: 360)
+        // Past an end stop, never owe more than one turn to get back.
+        if raw >= DialHaptics.maxDegrees + 360 { raw -= 360 }
+        if raw <= DialHaptics.minDegrees - 360 { raw += 360 }
+    }
+}
+
+/// Geometry of the pinned dial card, derived only from the size of the view that holds
+/// it. The extension and the app's overlay get the same size, so they agree.
+public struct DialCardLayout: Equatable {
+    public static let gutter: CGFloat = 20
+    public static let outerInset: CGFloat = 4
+    public static let padding: CGFloat = 12
+    public static let headerHeight: CGFloat = 18
+    public static let headerGap: CGFloat = 6
+    public static let maxDiameter: CGFloat = 196
+    /// Room kept on each side of the ring for the work and relax figures.
+    public static let sideColumn: CGFloat = 66
+    public static let hitWidth: CGFloat = 56
+
+    public let card: CGRect
+    public let ringCenter: CGPoint
+    /// Outer dashed ring.
+    public let diameter: CGFloat
+
+    public init(size: CGSize) {
+        card = CGRect(
+            x: Self.gutter,
+            y: Self.outerInset,
+            width: max(0, size.width - 2 * Self.gutter),
+            height: max(0, size.height - 2 * Self.outerInset)
+        )
+        let areaTop = card.minY + Self.padding + Self.headerHeight + Self.headerGap
+        let areaHeight = max(0, card.maxY - Self.padding - areaTop)
+        diameter = max(0, min(
+            Self.maxDiameter,
+            areaHeight - 8,
+            card.width - 2 * (Self.padding + Self.sideColumn)
+        ))
+        ringCenter = CGPoint(x: card.midX, y: areaTop + areaHeight / 2)
+    }
+
+    public var trackDiameter: CGFloat { max(0, diameter - 24) }
+    /// Fonts shrink with the ring.
+    public var scale: CGFloat { diameter / Self.maxDiameter }
+    /// Opaque disc the app lays over the extension's ring while spinning.
+    public var coverDiameter: CGFloat { diameter + 10 }
+
+    /// Height of the pinned card for the room the Overview has below its bar.
+    public static func pinnedHeight(available: CGFloat) -> CGFloat {
+        min(260, max(208, (available * 0.345).rounded()))
+    }
+}
+
+/// The ring band that takes touches, for a frame of `trackDiameter`. The centre and
+/// the rest of the card stay untouched.
+public struct DialRingShape: Shape {
+    public init() {}
+
+    public func path(in rect: CGRect) -> Path {
+        Circle().path(in: rect).strokedPath(StrokeStyle(lineWidth: DialCardLayout.hitWidth))
+    }
+}
+
+/// Fonts and colours, supplied by whichever theme the drawing process has.
+public struct DialFaceStyle {
+    let ratioFont: Font
+    let badgeFont: Font
+    let textPrimary: Color
+    let divider: Color
+    let work: Color
+    let relax: Color
+
+    public init(ratioFont: Font, badgeFont: Font, textPrimary: Color, divider: Color, work: Color, relax: Color) {
+        self.ratioFont = ratioFont
+        self.badgeFont = badgeFont
+        self.textPrimary = textPrimary
+        self.divider = divider
+        self.work = work
+        self.relax = relax
+    }
+}
+
+/// Ring, handle and centre text.
+public struct DialFace: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    let degrees: Double
+    let ratioText: String
+    let badgeText: String
+    let badgeColor: Color
+    let layout: DialCardLayout
+    let style: DialFaceStyle
+
+    public init(
+        degrees: Double,
+        ratioText: String,
+        badgeText: String,
+        badgeColor: Color,
+        layout: DialCardLayout,
+        style: DialFaceStyle
+    ) {
+        self.degrees = degrees
+        self.ratioText = ratioText
+        self.badgeText = badgeText
+        self.badgeColor = badgeColor
+        self.layout = layout
+        self.style = style
+    }
+
+    public var body: some View {
+        let absDeg = abs(degrees)
+        let isWork = degrees >= 0
+        let active = isWork ? style.work : style.relax
+        let track = layout.trackDiameter
+        let pip = (isWork ? -90 + degrees : -90 - absDeg) * .pi / 180
+
+        ZStack {
+            Circle()
+                .stroke(style.divider, style: StrokeStyle(lineWidth: 5, dash: [2, 6]))
+                .frame(width: layout.diameter, height: layout.diameter)
+
+            Capsule()
+                .fill(style.textPrimary.opacity(0.45))
+                .frame(width: 3, height: 9)
+                .offset(y: -track / 2)
+
+            Circle()
+                .stroke(
+                    colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07),
+                    style: StrokeStyle(lineWidth: 12, lineCap: .round)
+                )
+                .frame(width: track, height: track)
+
+            if absDeg > 1 {
+                Circle()
+                    .trim(from: 0, to: min(0.95, max(0.015, absDeg / 360)))
+                    .stroke(active, style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .scaleEffect(x: isWork ? 1 : -1, y: 1)
+                    .frame(width: track, height: track)
+            }
+
+            Circle()
+                .fill(Color.white)
+                .overlay(Circle().strokeBorder(active, lineWidth: 2))
+                .frame(width: 16, height: 16)
+                .offset(x: track / 2 * cos(pip), y: track / 2 * sin(pip))
+
+            VStack(spacing: 4) {
+                Text(ratioText)
+                    .font(style.ratioFont)
+                    .foregroundStyle(style.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+
+                Text(badgeText)
+                    .font(style.badgeFont)
+                    .tracking(1.0)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(badgeColor)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+            }
+            .frame(width: max(0, track - 24))
+        }
+        .frame(width: layout.diameter, height: layout.diameter)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}
+
+/// Which day the live Overview shows. The app writes it and both report views read it,
+/// so the pinned dial and the list below never show different days.
+public enum OverviewReportDay {
+    private static let dayKey = "com.projectstreak.workrelaxratio.overviewDay.v1"
+    private static let sessionKey = "com.projectstreak.workrelaxratio.overviewSession.v1"
+
+    private static var defaults: UserDefaults? {
+        UserDefaults(suiteName: ScreenTimeSharedConstants.appGroupIdentifier)
+    }
+
+    /// `session` changes whenever the app rebuilds the reports for new settings.
+    public static func save(day: Date, session: String) {
+        defaults?.set(day.timeIntervalSince1970, forKey: dayKey)
+        defaults?.set(session, forKey: sessionKey)
+    }
+
+    public static var day: Date? {
+        guard let value = defaults?.object(forKey: dayKey) as? Double else { return nil }
+        return Date(timeIntervalSince1970: value)
+    }
+
+    public static var session: String { defaults?.string(forKey: sessionKey) ?? "" }
+}
+
+// MARK: - Report Subpage Signal
 
 public enum ReportSubpageBridge {
     public static let pushedName = "com.projectstreak.balance.reportSubpage.pushed"

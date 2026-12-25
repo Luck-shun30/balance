@@ -54,6 +54,16 @@ public struct OverviewScreen: View {
         #endif
     }
 
+    /// Launch argument for the simulator: the live layout with placeholders for
+    /// the two reports, so the app-drawn dial can be dragged.
+    private var isDebuggingDialOverlay: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--debug-dial-overlay")
+        #else
+        return false
+        #endif
+    }
+
     private var dateBannerText: String {
         let cal = store.activeCalendar
         if cal.isDateInToday(store.overviewSelectedDate) {
@@ -77,7 +87,7 @@ public struct OverviewScreen: View {
 
     public var body: some View {
         Group {
-            if isUsingLiveExtensionDashboard {
+            if isUsingLiveExtensionDashboard || isDebuggingDialOverlay {
                 liveExtensionOverviewShell
             } else {
                 localUnifiedOverviewBody
@@ -104,19 +114,25 @@ public struct OverviewScreen: View {
 
     // MARK: - Physical Device Live Screen Time Shell (Native iOS 26 Top Bar Safe Area + Unified Extension ScrollView)
     private var liveExtensionOverviewShell: some View {
-        EmbeddableScreenTimeReportView(
-            selectedDate: store.overviewSelectedDate,
-            isFullScreen: false,
-            reloadToken: reportReloadToken,
-            sheetIsFlushWithBottom: reportSheetIsFlushWithBottom
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        GeometryReader { shell in
+            VStack(spacing: 0) {
+                pinnedDial
+                    .frame(height: DialCardLayout.pinnedHeight(available: shell.size.height))
+
+                liveReportList
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
         .background(BrandTheme.canvasMidnight.ignoresSafeArea())
         // The menu lives in a real bar above the report. Floating it over the report
         // covered report content, and the extension cannot tell the host to hide it.
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // The day lives in the bar so it drives both reports at once.
+            ToolbarItem(placement: .principal) {
+                liveDayStepper
+            }
             ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("App Categories", action: onOpenAppClassification)
@@ -137,6 +153,66 @@ public struct OverviewScreen: View {
                     .accessibilityLabel("Overview menu")
             }
         }
+    }
+
+    private var pinnedDial: some View {
+        ZStack {
+            if isDebuggingDialOverlay {
+                DialDebugPlaceholder()
+            } else {
+                EmbeddableScreenTimeReportView(
+                    selectedDate: store.overviewSelectedDate,
+                    reloadToken: reportReloadToken,
+                    isDialOnly: true
+                )
+            }
+            HostDialSpinOverlay()
+        }
+    }
+
+    @ViewBuilder
+    private var liveReportList: some View {
+        if isDebuggingDialOverlay {
+            List(1..<30) { Text("Placeholder row \($0)") }
+        } else {
+            EmbeddableScreenTimeReportView(
+                selectedDate: store.overviewSelectedDate,
+                isFullScreen: false,
+                reloadToken: reportReloadToken,
+                sheetIsFlushWithBottom: reportSheetIsFlushWithBottom
+            )
+        }
+    }
+
+    private var liveDayStepper: some View {
+        let cal = store.activeCalendar
+        let today = cal.startOfDay(for: Date())
+        let selected = cal.startOfDay(for: store.overviewSelectedDate)
+        let oldest = cal.date(byAdding: .day, value: -6, to: today) ?? today
+        return HStack(spacing: 4) {
+            dayStepButton("chevron.left", label: "Previous Day", delta: -1, enabled: selected > oldest)
+            Text(dateBannerText)
+                .font(BrandTheme.displayFont(size: 17, weight: .bold))
+                .foregroundStyle(BrandTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            dayStepButton("chevron.right", label: "Next Day", delta: 1, enabled: selected < today)
+        }
+    }
+
+    private func dayStepButton(_ symbol: String, label: String, delta: Int, enabled: Bool) -> some View {
+        Button {
+            store.overviewStepDate(byDays: delta)
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(enabled ? BrandTheme.textPrimary : BrandTheme.textSecondary.opacity(0.35))
+                .frame(width: 34, height: 32)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
     }
 
     // MARK: - Simulator / Sample / Manual Unified Overview Body
@@ -214,6 +290,125 @@ public struct OverviewScreen: View {
         .padding(3)
         .background(Capsule().fill(BrandTheme.raisedSurface))
         .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
+    }
+}
+
+// MARK: - Live Dial Spin Preview
+
+/// Lies exactly over the report's dial card. Only the ring takes touches. While a
+/// finger spins it, it covers the report's ring with a preview read from the finger
+/// position; it never knows the true ratio.
+private struct HostDialSpinOverlay: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState private var isTouching = false
+    @State private var spin: DialSpin? = nil
+
+    var body: some View {
+        GeometryReader { geo in
+            let layout = DialCardLayout(size: geo.size)
+            ZStack {
+                if let spin {
+                    preview(degrees: spin.degrees, layout: layout)
+                        .position(layout.ringCenter)
+                        .allowsHitTesting(false)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                }
+
+                Color.clear
+                    .frame(width: layout.trackDiameter, height: layout.trackDiameter)
+                    .contentShape(DialRingShape())
+                    .gesture(spinGesture(layout: layout))
+                    .position(layout.ringCenter)
+            }
+            .coordinateSpace(name: "hostDial")
+        }
+        // VoiceOver reads the true value from the report underneath.
+        .accessibilityHidden(true)
+        // A cancelled drag never reaches `onEnded`.
+        .onChange(of: isTouching) { _, touching in
+            if !touching { endSpin() }
+        }
+    }
+
+    private func endSpin() {
+        guard spin != nil else { return }
+        HapticManager.dial(.release)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+            spin = nil
+        }
+    }
+
+    private func spinGesture(layout: DialCardLayout) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("hostDial"))
+            .updating($isTouching) { _, touching, _ in touching = true }
+            .onChanged { value in
+                let finger = DialMapping.fingerDegrees(value.location, center: layout.ringCenter)
+                guard var next = spin else {
+                    spin = DialSpin(fingerDegrees: finger)
+                    HapticManager.dial(.grab)
+                    return
+                }
+                let old = next.degrees
+                next.move(toFingerDegrees: finger)
+                if let kind = DialHaptics.event(from: old, to: next.degrees) {
+                    HapticManager.dial(kind)
+                }
+                spin = next
+            }
+            .onEnded { _ in endSpin() }
+    }
+
+    private func preview(degrees: Double, layout: DialCardLayout) -> some View {
+        ZStack {
+            Circle()
+                .fill(BrandTheme.surfaceGraphite)
+                .frame(width: layout.coverDiameter, height: layout.coverDiameter)
+            DialFace(
+                degrees: degrees,
+                ratioText: DialMapping.ratioText(degrees: degrees),
+                badgeText: degrees >= 0 ? "WORK DOMINANT (+)" : "RELAX DOMINANT (−)",
+                badgeColor: degrees >= 0 ? BrandTheme.workGreen : BrandTheme.alertRed,
+                layout: layout,
+                style: .host(scale: layout.scale)
+            )
+        }
+    }
+}
+
+private extension DialFaceStyle {
+    static func host(scale: CGFloat) -> DialFaceStyle {
+        DialFaceStyle(
+            ratioFont: BrandTheme.roundedMetricFont(size: 44 * scale, weight: .heavy),
+            badgeFont: BrandTheme.displayFont(size: max(9, 10 * scale), weight: .bold),
+            textPrimary: BrandTheme.textPrimary,
+            divider: BrandTheme.divider,
+            work: BrandTheme.workGreen,
+            relax: BrandTheme.alertRed
+        )
+    }
+}
+
+/// Stands in for the report's card under `--debug-dial-overlay`.
+private struct DialDebugPlaceholder: View {
+    var body: some View {
+        GeometryReader { geo in
+            let layout = DialCardLayout(size: geo.size)
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(BrandTheme.surfaceGraphite)
+                    .frame(width: layout.card.width, height: layout.card.height)
+                    .offset(x: layout.card.minX, y: layout.card.minY)
+                DialFace(
+                    degrees: 72,
+                    ratioText: DialMapping.ratioText(degrees: 72),
+                    badgeText: "PLACEHOLDER",
+                    badgeColor: BrandTheme.textSecondary,
+                    layout: layout,
+                    style: .host(scale: layout.scale)
+                )
+                .position(layout.ringCenter)
+            }
+        }
     }
 }
 
