@@ -84,7 +84,9 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
             case .approved:
                 store.permissionState = .authorized
                 store.preferences.activeDataSource = .liveScreenTime
-                startDailyMonitoring()
+                if startDailyMonitoring() {
+                    store.clearTodayMonitorBuckets()
+                }
                 lastDiagnosticMessage = "Screen Time approved by iOS."
             case .denied:
                 store.permissionState = .denied
@@ -232,7 +234,9 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
             store.clearTodayMonitorBuckets(now: now)
         }
         if systemAuthorizationApproved {
-            startDailyMonitoring(forceRestart: didSelectionChange)
+            if startDailyMonitoring(forceRestart: didSelectionChange) {
+                store.clearTodayMonitorBuckets(now: now)
+            }
         }
         #endif
     }
@@ -251,7 +255,10 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
         }
     }
 
-    public func startDailyMonitoring(forceRestart: Bool = false) {
+    /// Returns true when the set of counted apps changed and today's monitor log
+    /// was reset, so the caller should drop today's monitor buckets.
+    @discardableResult
+    public func startDailyMonitoring(forceRestart: Bool = false) -> Bool {
         #if canImport(FamilyControls) && os(iOS)
         let center = DeviceActivityCenter()
         let schedule = DeviceActivitySchedule(
@@ -261,25 +268,34 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
         )
 
         let tiers = ScreenTimeSharedConstants.monitoringMilestoneTiers
-        let hasWork = !workSelection.applicationTokens.isEmpty ||
-            !workSelection.categoryTokens.isEmpty ||
-            !workSelection.webDomainTokens.isEmpty
-        let hasRelax = !relaxSelection.applicationTokens.isEmpty ||
-            !relaxSelection.categoryTokens.isEmpty ||
-            !relaxSelection.webDomainTokens.isEmpty
+        let (plan, rawPlan) = monitorPlans()
+        let hasWork = !plan.work.isEmpty
+        let hasRelax = !plan.relax.isEmpty
 
         let workActivityNames = ScreenTimeSharedConstants.workDailyActivityNames.map { DeviceActivityName($0) }
         let relaxActivityNames = ScreenTimeSharedConstants.relaxDailyActivityNames.map { DeviceActivityName($0) }
-        let expectedNames: Set<String> = Set(
-            (hasWork ? ScreenTimeSharedConstants.workDailyActivityNames : []) +
-            (hasRelax ? ScreenTimeSharedConstants.relaxDailyActivityNames : [])
-        )
+        let splitActivityNames = ScreenTimeSharedConstants.splitDailyActivityNames.map { $0.map { DeviceActivityName($0) } }
+        let splitGroups = plan.splits.sorted { $0.key < $1.key }
+        let expectedNames = expectedActivityNames(for: plan)
+        let schemeSignature = "\(ScreenTimeSharedConstants.monitoringSchemeVersion)#\(plan.signature)"
+
+        // When the counted apps change, yesterday's watermarks would keep the old,
+        // higher totals. `includesPastActivity` (17.4+) lets us recount from zero.
+        var didReset = false
+        let previousMembership = storageDefaults.string(forKey: ScreenTimeSharedConstants.monitoringMembershipSignatureKey)
+        if #available(iOS 17.4, *), plan.signature != previousMembership ?? rawPlan.signature {
+            ScreenTimeMonitorBridge.resetTodayLog()
+            didReset = true
+        }
+        storageDefaults.set(plan.signature, forKey: ScreenTimeSharedConstants.monitoringMembershipSignatureKey)
         let currentActiveNames = Set(center.activities.map(\.rawValue))
 
         // Avoid tearing down and restarting already-active schedules on routine app
         // launches (which would trigger an unnecessary catch-up burst every launch),
         // unless today's monitor log is still empty and needs an initial catch-up.
         if !forceRestart &&
+           !didReset &&
+           storageDefaults.string(forKey: ScreenTimeSharedConstants.monitoringSchemeSignatureKey) == schemeSignature &&
            !expectedNames.isEmpty &&
            expectedNames.isSubset(of: currentActiveNames) &&
            ScreenTimeMonitorBridge.liveTotals() != nil {
@@ -296,13 +312,14 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
                 relaxEventCount: relaxCount
             ))
             lastDiagnosticMessage = "Screen Time monitoring already active (\(expectedNames.count) schedules: \(workCount) work / \(relaxCount) relax milestones)."
-            return
+            return false
         }
 
-        func buildEvents(prefix: String, milestones: [Int], selection: FamilyActivitySelection) -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
-            guard !selection.applicationTokens.isEmpty ||
-                  !selection.categoryTokens.isEmpty ||
-                  !selection.webDomainTokens.isEmpty else {
+        func buildEvents(prefix: String, milestones: [Int], ids: Set<String>) -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
+            let apps = Set(ids.compactMap { appTokensByStableID[$0] })
+            let categories = Set(ids.compactMap { categoryTokensByStableID[$0] })
+            let webDomains = Set(ids.compactMap { webDomainTokensByStableID[$0] })
+            guard !apps.isEmpty || !categories.isEmpty || !webDomains.isEmpty else {
                 return [:]
             }
             var built: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
@@ -310,17 +327,17 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
                 let name = DeviceActivityEvent.Name("\(prefix)_\(mins)m")
                 if #available(iOS 17.4, *) {
                     built[name] = DeviceActivityEvent(
-                        applications: selection.applicationTokens,
-                        categories: selection.categoryTokens,
-                        webDomains: selection.webDomainTokens,
+                        applications: apps,
+                        categories: categories,
+                        webDomains: webDomains,
                         threshold: DateComponents(minute: mins),
                         includesPastActivity: true
                     )
                 } else {
                     built[name] = DeviceActivityEvent(
-                        applications: selection.applicationTokens,
-                        categories: selection.categoryTokens,
-                        webDomains: selection.webDomainTokens,
+                        applications: apps,
+                        categories: categories,
+                        webDomains: webDomains,
                         threshold: DateComponents(minute: mins)
                     )
                 }
@@ -328,7 +345,7 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
             return built
         }
 
-        center.stopMonitoring([.dailyBalance] + workActivityNames + relaxActivityNames)
+        center.stopMonitoring([.dailyBalance] + workActivityNames + relaxActivityNames + splitActivityNames.flatMap { $0 })
 
         var attemptedSchedules: [String] = []
         var succeededSchedules: [String] = []
@@ -339,7 +356,7 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
         for (idx, tier) in tiers.enumerated() {
             if idx < workActivityNames.count {
                 let activityName = workActivityNames[idx]
-                let events = buildEvents(prefix: "work", milestones: tier, selection: workSelection)
+                let events = buildEvents(prefix: "work", milestones: tier, ids: plan.work)
                 if !events.isEmpty {
                     attemptedSchedules.append(activityName.rawValue)
                     do {
@@ -353,7 +370,7 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
             }
             if idx < relaxActivityNames.count {
                 let activityName = relaxActivityNames[idx]
-                let events = buildEvents(prefix: "relax", milestones: tier, selection: relaxSelection)
+                let events = buildEvents(prefix: "relax", milestones: tier, ids: plan.relax)
                 if !events.isEmpty {
                     attemptedSchedules.append(activityName.rawValue)
                     do {
@@ -365,6 +382,26 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
                     }
                 }
             }
+        }
+
+        for (group, names) in zip(splitGroups, splitActivityNames) {
+            for (activityName, tier) in zip(names, ScreenTimeSharedConstants.splitMilestoneTiers) {
+                let events = buildEvents(prefix: "split\(group.key)", milestones: tier, ids: group.value)
+                guard !events.isEmpty else { continue }
+                attemptedSchedules.append(activityName.rawValue)
+                do {
+                    try center.startMonitoring(activityName, during: schedule, events: events)
+                    succeededSchedules.append(activityName.rawValue)
+                } catch {
+                    failedSchedules[activityName.rawValue] = error.localizedDescription
+                }
+            }
+        }
+
+        if failedSchedules.isEmpty {
+            storageDefaults.set(schemeSignature, forKey: ScreenTimeSharedConstants.monitoringSchemeSignatureKey)
+        } else {
+            storageDefaults.removeObject(forKey: ScreenTimeSharedConstants.monitoringSchemeSignatureKey)
         }
 
         let activeActivities = center.activities.map(\.rawValue).sorted()
@@ -392,8 +429,62 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
             isMonitoringActive = false
             lastDiagnosticMessage = "Select Work or Relax apps in Screen Time to start milestone tracking."
         }
+        return didReset
+        #else
+        return false
         #endif
     }
+
+    /// Re-registers only when what the monitor should count, or the milestone
+    /// scheme, differs from what is running. Cheap to call on every data change.
+    public func refreshMonitoring(into store: AppDataStore) {
+        #if canImport(FamilyControls) && os(iOS)
+        guard systemAuthorizationApproved else { return }
+        let plan = monitorPlans().plan
+        let signature = "\(ScreenTimeSharedConstants.monitoringSchemeVersion)#\(plan.signature)"
+        let active = Set(DeviceActivityCenter().activities.map(\.rawValue))
+        guard storageDefaults.string(forKey: ScreenTimeSharedConstants.monitoringSchemeSignatureKey) != signature ||
+              !expectedActivityNames(for: plan).isSubset(of: active) else { return }
+        if startDailyMonitoring() {
+            store.clearTodayMonitorBuckets()
+        }
+        #endif
+    }
+
+    #if canImport(FamilyControls) && os(iOS)
+    /// What to count now, and what the bare selections alone would count.
+    private func monitorPlans() -> (plan: MonitorTokenPlan, rawPlan: MonitorTokenPlan) {
+        func ids(_ selection: FamilyActivitySelection) -> Set<String> {
+            Set(selection.applicationTokens.map { deterministicID(for: $0, kind: "app") }
+                + selection.categoryTokens.map { deterministicID(for: $0, kind: "cat") }
+                + selection.webDomainTokens.map { deterministicID(for: $0, kind: "web") })
+        }
+        let key = ScreenTimeSharedConstants.roleOverridesKey
+        var overrides = (UserDefaults.standard.dictionary(forKey: key) as? [String: String]) ?? [:]
+        overrides.merge((storageDefaults.dictionary(forKey: key) as? [String: String]) ?? [:]) { _, shared in shared }
+        let work = ids(workSelection)
+        let relax = ids(relaxSelection)
+        let excluded = ids(excludedSelection)
+        return (
+            MonitorTokenPlan.make(
+                work: work,
+                relax: relax,
+                excluded: excluded,
+                roleOverrides: overrides,
+                workSplits: SharedHostConfigBridge.load().appWorkSplits ?? [:]
+            ),
+            MonitorTokenPlan.make(work: work, relax: relax, excluded: excluded, roleOverrides: [:], workSplits: [:])
+        )
+    }
+
+    private func expectedActivityNames(for plan: MonitorTokenPlan) -> Set<String> {
+        var names: [String] = []
+        if !plan.work.isEmpty { names += ScreenTimeSharedConstants.workDailyActivityNames }
+        if !plan.relax.isEmpty { names += ScreenTimeSharedConstants.relaxDailyActivityNames }
+        names += ScreenTimeSharedConstants.splitDailyActivityNames.prefix(plan.splits.count).flatMap { $0 }
+        return Set(names)
+    }
+    #endif
 
     private func loadSavedSelections() {
         #if canImport(FamilyControls) && os(iOS)

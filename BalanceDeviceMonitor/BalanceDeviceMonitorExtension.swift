@@ -14,7 +14,7 @@ final class BalanceDeviceMonitorExtension: DeviceActivityMonitor {
         super.intervalDidStart(for: activity)
         let now = Date()
         let log = ScreenTimeMonitorBridge.recordIntervalStart(at: now)
-        let total = (log?.highestWorkMinutes ?? 0) + (log?.highestRelaxMinutes ?? 0)
+        let total = (log?.totalWorkMinutes ?? 0) + (log?.totalRelaxMinutes ?? 0)
         requestThrottledWidgetReload(now: now, totalMinutes: total, scheduleTrailingCoalesce: false)
     }
 
@@ -22,7 +22,7 @@ final class BalanceDeviceMonitorExtension: DeviceActivityMonitor {
         super.intervalDidEnd(for: activity)
         let now = Date()
         let log = ScreenTimeMonitorBridge.loadLog()
-        let total = (log?.highestWorkMinutes ?? 0) + (log?.highestRelaxMinutes ?? 0)
+        let total = (log?.totalWorkMinutes ?? 0) + (log?.totalRelaxMinutes ?? 0)
         requestThrottledWidgetReload(now: now, totalMinutes: total, scheduleTrailingCoalesce: false)
     }
 
@@ -32,13 +32,14 @@ final class BalanceDeviceMonitorExtension: DeviceActivityMonitor {
     ) {
         super.eventDidReachThreshold(event, activity: activity)
         let now = Date()
-        guard let outcome = ScreenTimeMonitorBridge.recordThresholdReachedWithOutcome(
+        guard ScreenTimeMonitorBridge.isPlausibleThreshold(eventName: event.rawValue, at: now),
+              let outcome = ScreenTimeMonitorBridge.recordThresholdReachedWithOutcome(
             eventName: event.rawValue,
             at: now
         ), outcome.didAdvance else {
             return
         }
-        let total = outcome.log.highestWorkMinutes + outcome.log.highestRelaxMinutes
+        let total = outcome.log.totalWorkMinutes + outcome.log.totalRelaxMinutes
         requestThrottledWidgetReload(now: now, totalMinutes: total, scheduleTrailingCoalesce: true)
     }
 
@@ -65,7 +66,7 @@ final class BalanceDeviceMonitorExtension: DeviceActivityMonitor {
                 guard self != nil else { return }
                 let settleNow = Date()
                 let latest = ScreenTimeMonitorBridge.loadLog()
-                let latestTotal = (latest?.highestWorkMinutes ?? 0) + (latest?.highestRelaxMinutes ?? 0)
+                let latestTotal = (latest?.totalWorkMinutes ?? 0) + (latest?.totalRelaxMinutes ?? 0)
                 if WidgetReloadThrottle.shouldReload(now: settleNow, totalMinutes: latestTotal) {
                     WidgetCenter.shared.reloadAllTimelines()
                 }
