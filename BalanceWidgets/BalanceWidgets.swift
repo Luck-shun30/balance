@@ -123,7 +123,7 @@ struct SmallWidgetView: View {
                 Spacer()
                 if snapshot.showsStaleBadge || snapshot.isApproximate {
                     Text(snapshot.showsStaleBadge ? "STALE" : "APPROX")
-                        .accessibilityLabel(snapshot.showsStaleBadge ? "Stale" : "Approximate. Open Balance for the full report.")
+                        .accessibilityLabel(snapshot.showsStaleBadge ? "Stale" : "Approximate. Open Ballast for the full report.")
                         .font(Font.custom("Inter-Bold", size: 8))
                         .foregroundStyle(WidgetTheme.relaxNeutral)
                         .padding(.horizontal, 4)
@@ -364,7 +364,7 @@ struct LargeWidgetView: View {
             Spacer(minLength: 0)
 
             if snapshot.isApproximate {
-                Text("Approximate: iOS sends Screen Time here in steps. Open Balance for the full report.")
+                Text("Approximate: iOS sends Screen Time here in steps. Open Ballast for the full report.")
                     .font(.system(size: 10, weight: .regular))
                     .foregroundStyle(WidgetTheme.textSecondary)
                     .lineLimit(2)
