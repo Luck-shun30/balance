@@ -47,7 +47,6 @@ public enum ScreenTimeSharedConstants {
     public static let reportFlushContextName = "com.projectstreak.workrelaxratio.dailyOverviewFlush"
     public static let appClassesContextName = "com.projectstreak.workrelaxratio.appClasses"
     /// The pinned dial card alone; the live Overview shows it above the rest.
-    public static let dialContextName = "com.projectstreak.workrelaxratio.dailyDial"
     public static let fullReportContextName = "com.projectstreak.workrelaxratio.dailyFullReport"
     public static let fullReportFlushContextName = "com.projectstreak.workrelaxratio.dailyFullReportFlush"
     public static let trendsDistributionContextName = "com.projectstreak.workrelaxratio.trendsDistribution"
@@ -2038,6 +2037,9 @@ public struct DialSpin: Equatable {
         min(DialHaptics.maxDegrees, max(DialHaptics.minDegrees, raw))
     }
 
+    /// How far the finger has turned past an end stop. Negative below the low one.
+    public var overshoot: Double { raw - degrees }
+
     public mutating func move(toFingerDegrees finger: Double) {
         raw += (finger - raw).remainder(dividingBy: 360)
         // Past an end stop, never owe more than one turn to get back.
@@ -2091,13 +2093,6 @@ public struct DialCardLayout: Equatable {
     public var trackDiameter: CGFloat { max(0, diameter - 24) }
     /// Fonts shrink with the ring.
     public var scale: CGFloat { diameter / Self.maxDiameter }
-    /// Opaque disc the app lays over the extension's ring while spinning.
-    public var coverDiameter: CGFloat { diameter + 10 }
-
-    /// Height of the pinned card for the room the Overview has below its bar.
-    public static func pinnedHeight(available: CGFloat) -> CGFloat {
-        min(260, max(208, (available * 0.345).rounded()))
-    }
 }
 
 /// The ring band that takes touches, for a frame of `trackDiameter`. The centre and
@@ -2204,9 +2199,8 @@ public struct DialFace: View {
                     .minimumScaleFactor(0.6)
             }
             .frame(width: max(0, track - 24))
-            .animation(animatesChanges
-                       ? BalanceMotion.animation(BalanceMotion.settle, reduceMotion: reduceMotion, fades: true)
-                       : nil,
+            .animation(BalanceMotion.animation(animatesChanges ? BalanceMotion.settle : BalanceMotion.quick,
+                                               reduceMotion: reduceMotion, fades: true),
                        value: ratioText)
         }
         .frame(width: layout.diameter, height: layout.diameter)
@@ -2269,30 +2263,6 @@ public struct DialFace: View {
             .stroke(color, style: StrokeStyle(lineWidth: Self.lineWidth, lineCap: .round))
             .rotationEffect(.degrees(-90))
     }
-}
-
-/// Which day the live Overview shows. The app writes it and both report views read it,
-/// so the pinned dial and the list below never show different days.
-public enum OverviewReportDay {
-    private static let dayKey = "com.projectstreak.workrelaxratio.overviewDay.v1"
-    private static let sessionKey = "com.projectstreak.workrelaxratio.overviewSession.v1"
-
-    private static var defaults: UserDefaults? {
-        UserDefaults(suiteName: ScreenTimeSharedConstants.appGroupIdentifier)
-    }
-
-    /// `session` changes whenever the app rebuilds the reports for new settings.
-    public static func save(day: Date, session: String) {
-        defaults?.set(day.timeIntervalSince1970, forKey: dayKey)
-        defaults?.set(session, forKey: sessionKey)
-    }
-
-    public static var day: Date? {
-        guard let value = defaults?.object(forKey: dayKey) as? Double else { return nil }
-        return Date(timeIntervalSince1970: value)
-    }
-
-    public static var session: String { defaults?.string(forKey: sessionKey) ?? "" }
 }
 
 // MARK: - Report Subpage Signal

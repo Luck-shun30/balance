@@ -1,59 +1,68 @@
 import XCTest
 
-/// Spins the app-drawn preview over the live dial's placeholder card, and checks
-/// that the dial scrolls away with the page.
+/// The dial is part of the page: it scrolls away, and only its ring spins it.
 final class PinnedDialUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
     @MainActor
-    func testSpinningTheRingShowsAPreviewThenRestoresTheTrueDial() throws {
+    private func launch() -> (app: XCUIApplication, dial: XCUIElement) {
         let app = XCUIApplication()
-        app.launchArguments = ["--skip-onboarding", "--local-ui", "--debug-dial-overlay", "--theme-dark", "--tab-overview"]
+        app.launchArguments = ["--skip-onboarding", "--simulate-multidevice", "--theme-dark", "--tab-overview"]
         app.launch()
+        let dial = app.descendants(matching: .any)["Daily ratio"].firstMatch
+        XCTAssertTrue(dial.waitForExistence(timeout: 10))
+        return (app, dial)
+    }
 
-        let badge = app.staticTexts["PLACEHOLDER"].firstMatch
-        XCTAssertTrue(badge.waitForExistence(timeout: 10))
-        let row = app.staticTexts["Placeholder row 1"].firstMatch
-        XCTAssertTrue(row.exists)
-        let rowTop = row.frame.minY
-
-        // Ring centre sits just above the badge; the track is about 65 pt out on this size.
-        let center = CGPoint(x: badge.frame.midX, y: badge.frame.midY - 23)
-        func ring(_ degrees: Double) -> XCUICoordinate {
-            let r = degrees * .pi / 180
-            return app.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: center.x + 65 * sin(r), dy: center.y - 65 * cos(r)))
-        }
-        let before = app.screenshot()
-        ring(70).press(forDuration: 0.2, thenDragTo: ring(140), withVelocity: .slow, thenHoldForDuration: 1)
-        ring(70).press(forDuration: 0.2, thenDragTo: ring(-60), withVelocity: .slow, thenHoldForDuration: 1)
-        Thread.sleep(forTimeInterval: 1)
-
-        for (name, shot) in [("dial-before", before), ("dial-after", app.screenshot())] {
-            let attachment = XCTAttachment(screenshot: shot)
-            attachment.name = name
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
-        XCTAssertTrue(badge.exists)
-        XCTAssertEqual(row.frame.minY, rowTop, accuracy: 1, "Spinning the dial must not scroll the page")
+    /// A point `radius` from the dial's centre, clockwise from the top.
+    @MainActor
+    private func point(_ app: XCUIApplication, _ dial: XCUIElement, degrees: Double, radius: CGFloat) -> XCUICoordinate {
+        let r = degrees * .pi / 180
+        let frame = dial.frame
+        return app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX + radius * sin(r), dy: frame.midY - radius * cos(r)))
     }
 
     @MainActor
-    func testTheDialScrollsAwayWithThePage() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["--skip-onboarding", "--local-ui", "--debug-dial-overlay", "--theme-dark", "--tab-overview"]
-        app.launch()
+    private func keep(_ shot: XCUIScreenshot, as name: String) {
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 
-        let badge = app.staticTexts["PLACEHOLDER"].firstMatch
-        XCTAssertTrue(badge.waitForExistence(timeout: 10))
-        let top = badge.frame.minY
+    @MainActor
+    func testSpinningTheRingShowsAPreviewThenSpringsHome() throws {
+        let (app, dial) = launch()
+        let value = dial.value as? String
+        let top = dial.frame.minY
+        let radius = dial.frame.width / 2 - 12
 
-        app.swipeUp(velocity: .slow)
+        // The preview goes the moment the finger lifts, so this checks the return.
+        point(app, dial, degrees: 70, radius: radius)
+            .press(forDuration: 0.2, thenDragTo: point(app, dial, degrees: 140, radius: radius),
+                   withVelocity: .slow, thenHoldForDuration: 1)
+        point(app, dial, degrees: 70, radius: radius)
+            .press(forDuration: 0.05, thenDragTo: point(app, dial, degrees: -60, radius: radius))
         Thread.sleep(forTimeInterval: 1)
 
-        XCTAssertTrue(!badge.exists || badge.frame.minY < top - 150, "The dial must scroll away, not stay pinned")
+        keep(app.screenshot(), as: "dial-after-spin")
+        XCTAssertEqual(dial.value as? String, value, "The true ratio must return")
+        XCTAssertEqual(dial.frame.minY, top, accuracy: 1, "Spinning the ring must not scroll the page")
+    }
+
+    @MainActor
+    func testADragThroughTheMiddleOfTheRingScrollsTheDialAway() throws {
+        let (app, dial) = launch()
+        let top = dial.frame.minY
+        let middle = point(app, dial, degrees: 0, radius: 0)
+
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -300)),
+                     withVelocity: .slow, thenHoldForDuration: 0.2)
+        Thread.sleep(forTimeInterval: 1)
+
+        XCTAssertTrue(!dial.exists || dial.frame.minY < top - 150, "The dial must scroll with the page")
     }
 }

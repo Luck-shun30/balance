@@ -11,7 +11,6 @@ extension DeviceActivityReport.Context {
     static let dailyRatioOverview = Self(ScreenTimeSharedConstants.reportContextName)
     static let dailyRatioOverviewFlush = Self(ScreenTimeSharedConstants.reportFlushContextName)
     static let appClasses = Self(ScreenTimeSharedConstants.appClassesContextName)
-    static let dailyDial = Self(ScreenTimeSharedConstants.dialContextName)
     static let dailyFullReport = Self(ScreenTimeSharedConstants.fullReportContextName)
     static let dailyFullReportFlush = Self(ScreenTimeSharedConstants.fullReportFlushContextName)
     static let trendsDistribution = Self(ScreenTimeSharedConstants.trendsDistributionContextName)
@@ -648,24 +647,11 @@ enum ReportActivityAggregator {
     }
 
     static func formatDuration(_ seconds: TimeInterval) -> String {
-        let totalSeconds = Int(seconds.rounded())
-        if totalSeconds <= 0 { return "0m" }
-        if totalSeconds < 60 { return "<1m" }
-        let minutes = totalSeconds / 60
-        let hours = minutes / 60
-        let rem = minutes % 60
-        if hours == 0 { return "\(minutes)m" }
-        if rem == 0 { return "\(hours)h" }
-        return "\(hours)h \(rem)m"
+        DurationRounding.text(seconds: seconds)
     }
 
     static func formatMinutes(_ minutes: Int) -> String {
-        let absMins = max(0, minutes)
-        let hrs = absMins / 60
-        let rem = absMins % 60
-        if hrs == 0 { return "\(rem)m" }
-        if rem == 0 { return "\(hrs)h" }
-        return "\(hrs)h \(rem)m"
+        DurationRounding.text(minutes: minutes)
     }
 
     static func formatRatio(workSeconds: TimeInterval, relaxSeconds: TimeInterval) -> (display: String, numeric: Double?, explanation: String) {
@@ -756,7 +742,6 @@ struct AppRoleNativeBottomSheet: View {
         currentRole: ReportItemRole,
         splitPercent: Double? = nil,
         tabBarClearance: CGFloat = AppRoleNativeBottomSheet.defaultTabBarClearance,
-        isLargeOnly: Bool = false,
         onSelectRole: @escaping (ReportItemRole) -> Void,
         onSplitChange: @escaping (Double?) -> Void = { _ in }
     ) {
@@ -765,7 +750,6 @@ struct AppRoleNativeBottomSheet: View {
         self.displayDurationSeconds = displayDurationSeconds ?? row.durationSeconds
         self.currentRole = currentRole
         self.tabBarClearance = tabBarClearance
-        self.isLargeOnly = isLargeOnly
         self.onSelectRole = onSelectRole
         self.onSplitChange = onSplitChange
         self._selectedRole = State(initialValue: currentRole)
@@ -790,7 +774,6 @@ struct AppRoleNativeBottomSheet: View {
     /// Zero where the host draws no bar over the sheet: the card then reaches the
     /// bottom of the sheet and no empty strip shows.
     let tabBarClearance: CGFloat
-    var isLargeOnly = false
 
     var body: some View {
         NavigationStack {
@@ -945,14 +928,12 @@ struct AppRoleNativeBottomSheet: View {
             .navigationTitle(tab == .classify ? "Classify Activity" : "Split Time")
             .navigationBarTitleDisplayMode(.inline)
         }
-        // The Overview list sits under the pinned dial, so its sheet takes all of it.
-        .presentationDetents(isLargeOnly ? [.large] : [.height(520 + tabBarClearance), .large])
+        .presentationDetents([.height(520 + tabBarClearance), .large])
         .presentationDragIndicator(.visible)
     }
 }
 
-/// Classify and split choices made in this process. The pinned dial and the list
-/// below are separate report views, so they read the same choices from here.
+/// Classify and split choices made in this process, kept while the report rebuilds.
 @MainActor
 @Observable
 final class ReportSessionOverrides {
@@ -981,15 +962,11 @@ struct DailyBalanceReportConfiguration {
     /// docked at the top (iPad), so no bar sits over the sheet's bottom edge.
     let tabBarClearance: CGFloat
     let rows: [ReportActivityRow]
-    var isDialOnly = false
-    /// The day the app is showing. Nil falls back to the newest day with data.
-    var selectedDay: Date? = nil
 }
 
 struct DailyBalanceReportScene: DeviceActivityReportScene {
     let context: DeviceActivityReport.Context
     let isFullReport: Bool
-    var isDialOnly: Bool = false
     /// No floating tab bar covers this report's sheet bottom, so the sheet
     /// runs to the bottom edge without an empty strip.
     var sheetIsFlushWithBottom: Bool = false
@@ -1000,20 +977,13 @@ struct DailyBalanceReportScene: DeviceActivityReportScene {
     ) async -> DailyBalanceReportConfiguration {
         let result = await ReportActivityAggregator.collect(from: data)
         let hostConfig = SharedHostConfigBridge.load()
-        if !isFullReport {
-            await ReportSessionOverrides.shared.begin(OverviewReportDay.session)
-        }
         return DailyBalanceReportConfiguration(
             isFullReport: isFullReport,
             anchorDate: result.latestSegmentDate,
             hostConfig: hostConfig,
             deviceNames: result.deviceNames,
             tabBarClearance: sheetIsFlushWithBottom ? 0 : AppRoleNativeBottomSheet.defaultTabBarClearance,
-            rows: result.rows,
-            isDialOnly: isDialOnly,
-            // Data names its own day. The app's note only covers a day with none,
-            // so a late App Group sync cannot mislabel real rows.
-            selectedDay: isFullReport || !result.rows.isEmpty ? nil : OverviewReportDay.day
+            rows: result.rows
         )
     }
 }
@@ -1022,6 +992,8 @@ struct DailyBalanceReportView: View {
     @Environment(\.colorScheme) private var colorScheme
     let configuration: DailyBalanceReportConfiguration
 
+    @State private var navPath: [String] = []
+    @State private var dayOffset = 0 // 0 = today, -1 = yesterday, down to -6
     @State private var activeScope: ReportScopeFilter = .all
     @State private var selectedDeviceName: String? = nil
     private var overrides: ReportSessionOverrides { .shared }
@@ -1032,7 +1004,13 @@ struct DailyBalanceReportView: View {
     }
 
     private var activeDate: Date {
-        Calendar.current.startOfDay(for: configuration.selectedDay ?? configuration.anchorDate)
+        let calendar = Calendar.current
+        // The full report's filter is one day. The Overview's is the last seven.
+        if configuration.isFullReport {
+            return calendar.startOfDay(for: configuration.anchorDate)
+        }
+        let today = calendar.startOfDay(for: Date())
+        return calendar.date(byAdding: .day, value: dayOffset, to: today) ?? today
     }
 
     private var activeDayKey: String {
@@ -1134,16 +1112,30 @@ struct DailyBalanceReportView: View {
 
     var body: some View {
         Group {
-            if configuration.isDialOnly {
-                pinnedDial
-            } else if configuration.isFullReport {
+            if configuration.isFullReport {
                 standaloneFullReportBody
             } else {
-                unifiedOverviewScrollDashboard
+                NavigationStack(path: $navPath) {
+                    unifiedOverviewScrollDashboard
+                        .toolbar(.hidden, for: .navigationBar)
+                        .navigationDestination(for: String.self) { route in
+                            if route == "all" {
+                                pushedFullReportDestination
+                                    .toolbar(.hidden, for: .navigationBar)
+                                    .background(ReportInteractivePopEnabler())
+                            }
+                        }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(ReportBrandTheme.canvasMidnight.ignoresSafeArea())
+        .onChange(of: navPath.isEmpty) { _, isEmpty in
+            ReportSubpageBridge.post(pushed: !isEmpty)
+        }
+        .onDisappear {
+            ReportSubpageBridge.post(pushed: false)
+        }
         .dismissReportSheetWhenRequested(editingRow: $editingRow)
         .sheet(item: $editingRow) { row in
             AppRoleNativeBottomSheet(
@@ -1152,7 +1144,6 @@ struct DailyBalanceReportView: View {
                 currentRole: effectiveRole(for: row),
                 splitPercent: workSplitPercent(for: row),
                 tabBarClearance: configuration.tabBarClearance,
-                isLargeOnly: !configuration.isFullReport,
                 onSelectRole: { chosen in
                     overrides.roles[row.stableKey] = chosen
                     ReportActivityAggregator.saveRoleOverride(
@@ -1176,15 +1167,6 @@ struct DailyBalanceReportView: View {
         }
     }
 
-    private var pinnedDial: some View {
-        ReportDailyRatioDialCard(
-            workMinutes: Int((totalWorkSeconds / 60.0).rounded()),
-            relaxMinutes: Int((totalRelaxSeconds / 60.0).rounded()),
-            deviceCount: max(1, configuration.deviceNames.count)
-        )
-        .ignoresSafeArea()
-    }
-
     // MARK: - Unified Multi-Device Overview ScrollView
     private var unifiedOverviewScrollDashboard: some View {
         let previewRows = Array(dayRows.prefix(5))
@@ -1193,6 +1175,29 @@ struct DailyBalanceReportView: View {
 
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: BalanceDesign.spacingM) {
+                    // The page's large title scrolls away with everything else.
+                    Text("Overview")
+                        .font(ReportBrandTheme.displayFont(size: 34, weight: .bold))
+                        .foregroundStyle(BalanceDesign.ink)
+                        .padding(.horizontal, BalanceDesign.gutter)
+                        .accessibilityAddTraits(.isHeader)
+
+                    OverviewDialCard(
+                        totals: DayTotals(workSeconds: totalWorkSeconds, relaxSeconds: totalRelaxSeconds),
+                        deviceCount: configuration.deviceNames.count
+                    )
+
+                    OverviewDayStepper(
+                        title: OverviewDayStepper.title(for: activeDate),
+                        canGoBack: dayOffset > -6,
+                        canGoForward: dayOffset < 0
+                    ) { dayOffset += $0 }
+                    .padding(.horizontal, BalanceDesign.gutter)
+                }
+                // The dial card draws its own gutter.
+                .padding(.horizontal, -ReportBrandTheme.screenGutter)
+
                 // 3. Multi-Device 24-Hour Activity Rhythm Card
                 ReportActivityRhythmCard(
                     workMinutes: workMins,
@@ -1206,6 +1211,37 @@ struct DailyBalanceReportView: View {
 
                 // 4. Seamless Live Screen Time Report Section
                 VStack(alignment: .leading, spacing: 14) {
+                    Rectangle()
+                        .fill(ReportBrandTheme.divider)
+                        .frame(height: 0.5)
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.shield.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(ReportBrandTheme.workGreen)
+                        Text("Live Screen Time Report")
+                            .font(ReportBrandTheme.displayFont(size: 16, weight: .bold))
+                            .foregroundStyle(ReportBrandTheme.textPrimary)
+
+                        Spacer()
+
+                        Button {
+                            navPath.append("all")
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("View All")
+                                    .font(ReportBrandTheme.captionFont(size: 11, weight: .semibold))
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9, weight: .bold))
+                            }
+                            .foregroundStyle(ReportBrandTheme.accentBlue)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(ReportBrandTheme.accentBlue.opacity(0.14)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
                     totalsStripHeader(
                         workSec: totalWorkSeconds,
                         relaxSec: totalRelaxSeconds,
@@ -1250,9 +1286,64 @@ struct DailyBalanceReportView: View {
             .padding(.horizontal, ReportBrandTheme.screenGutter)
             .padding(.top, 4)
         }
-        // The app's page scrolls; this report is as tall as its content.
-        .scrollDisabled(true)
+        // Keep the last totals row clear of the app's floating tab bar.
+        .contentMargins(.bottom, configuration.tabBarClearance, for: .scrollContent)
         .background(ReportBrandTheme.canvasMidnight.ignoresSafeArea())
+    }
+
+    // MARK: - Instant 0ms Pushed "View All" Page (No Overview Title, No < > Arrows!)
+    private var pushedFullReportDestination: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Button {
+                    if !navPath.isEmpty {
+                        navPath.removeLast()
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text("Back")
+                            .font(ReportBrandTheme.captionFont(size: 15, weight: .semibold))
+                    }
+                    .foregroundStyle(ReportBrandTheme.accentBlue)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Text("All Screen Time")
+                    .font(ReportBrandTheme.displayFont(size: 17, weight: .bold))
+                    .foregroundStyle(ReportBrandTheme.textPrimary)
+
+                Spacer()
+
+                Color.clear.frame(width: 52, height: 1)
+            }
+            .padding(.horizontal, ReportBrandTheme.screenGutter)
+            .padding(.top, 4)
+            .padding(.bottom, 10)
+            .background(ReportBrandTheme.canvasMidnight)
+
+            Rectangle()
+                .fill(ReportBrandTheme.divider)
+                .frame(height: 0.5)
+
+            standaloneFullReportBody
+        }
+        .background(ReportBrandTheme.canvasMidnight.ignoresSafeArea())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 18, coordinateSpace: .local)
+                .onEnded { value in
+                    if value.startLocation.x < 32 && value.translation.width > 55 && abs(value.translation.height) < 70 {
+                        if !navPath.isEmpty {
+                            navPath.removeLast()
+                        }
+                    }
+                }
+        )
     }
 
     private var standaloneFullReportBody: some View {
@@ -1549,142 +1640,6 @@ struct DailyBalanceReportView: View {
                     .frame(minWidth: 42, alignment: .trailing)
             }
         }
-    }
-}
-
-// MARK: - Pinned Ratio Dial Card
-
-/// The true ratio, drawn to `DialCardLayout`. The app lays its spin preview over the
-/// ring, so nothing here reacts to touches.
-struct ReportDailyRatioDialCard: View {
-    let workMinutes: Int
-    let relaxMinutes: Int
-    let deviceCount: Int
-
-    private var degrees: Double? {
-        DialMapping.degrees(workMinutes: workMinutes, relaxMinutes: relaxMinutes)
-    }
-
-    private var ratioDisplayString: String {
-        ReportActivityAggregator.formatRatio(
-            workSeconds: TimeInterval(workMinutes * 60),
-            relaxSeconds: TimeInterval(relaxMinutes * 60)
-        ).display
-    }
-
-    private var statusBadge: (text: String, color: Color) {
-        // No data must never read as a 1:1 day.
-        guard let degrees else {
-            return ("No activity yet", ReportBrandTheme.textSecondary)
-        }
-        if relaxMinutes <= 0 {
-            return ("No relax time yet", ReportBrandTheme.textSecondary)
-        }
-        if workMinutes <= 0 {
-            return ("No work time yet", ReportBrandTheme.textSecondary)
-        }
-        if abs(degrees - DialHaptics.boundaryDegrees) < 1 {
-            return ("Even", ReportBrandTheme.textPrimary.opacity(0.8))
-        }
-        return degrees > DialHaptics.boundaryDegrees
-            ? ("Work leads", ReportBrandTheme.workGreen)
-            : ("Relax leads", ReportBrandTheme.alertRed)
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let layout = DialCardLayout(size: geo.size)
-            let hasActivity = workMinutes + relaxMinutes > 0
-            let isWorkLead = workMinutes >= relaxMinutes
-
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(ReportBrandTheme.surfaceGraphite)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 26, style: .continuous)
-                            .strokeBorder(ReportBrandTheme.cardBorder, lineWidth: 0.5)
-                    )
-                    .frame(width: layout.card.width, height: layout.card.height)
-                    .offset(x: layout.card.minX, y: layout.card.minY)
-
-                HStack {
-                    Text("Daily Ratio")
-                        .font(ReportBrandTheme.captionFont(size: 14, weight: .medium))
-                        .foregroundStyle(ReportBrandTheme.textSecondary)
-
-                    Spacer()
-
-                    HStack(spacing: 4) {
-                        Image(systemName: hasActivity ? (isWorkLead ? "arrow.up.right" : "arrow.down.right") : "clock")
-                            .font(.system(size: 11, weight: .bold))
-                        Text(hasActivity
-                             ? (deviceCount > 1 ? "All \(deviceCount) Devices" : "Active Today")
-                             : "Awaiting Activity")
-                            .font(ReportBrandTheme.captionFont(size: 13, weight: .semibold))
-                    }
-                    .foregroundStyle(hasActivity
-                                     ? (isWorkLead ? ReportBrandTheme.workGreen : ReportBrandTheme.alertRed)
-                                     : ReportBrandTheme.textSecondary)
-                }
-                .lineLimit(1)
-                .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                .frame(width: max(0, layout.card.width - 32), height: DialCardLayout.headerHeight)
-                .offset(x: layout.card.minX + 16, y: layout.card.minY + DialCardLayout.padding)
-
-                DialFace(
-                    degrees: degrees,
-                    ratioText: ratioDisplayString,
-                    badgeText: statusBadge.text,
-                    badgeColor: statusBadge.color,
-                    layout: layout,
-                    style: .report(scale: layout.scale),
-                    growsIn: true
-                )
-                .position(layout.ringCenter)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Daily ratio")
-                .accessibilityValue(degrees == nil ? statusBadge.text : "\(ratioDisplayString), \(statusBadge.text)")
-
-                HStack {
-                    sideFigure("Work", minutes: workMinutes, alignment: .leading,
-                               color: isWorkLead ? ReportBrandTheme.workGreen : ReportBrandTheme.textPrimary)
-                    Spacer()
-                    sideFigure("Relax", minutes: relaxMinutes, alignment: .trailing,
-                               color: isWorkLead ? ReportBrandTheme.textPrimary : ReportBrandTheme.alertRed)
-                }
-                .frame(width: max(0, layout.card.width - 2 * DialCardLayout.padding))
-                .position(layout.ringCenter)
-            }
-        }
-    }
-
-    private func sideFigure(_ title: String, minutes: Int, alignment: HorizontalAlignment, color: Color) -> some View {
-        VStack(alignment: alignment, spacing: 3) {
-            Text(title)
-                .font(ReportBrandTheme.captionFont(size: 12, weight: .medium))
-                .foregroundStyle(ReportBrandTheme.textSecondary)
-            Text(ReportActivityAggregator.formatMinutes(minutes))
-                .font(ReportBrandTheme.roundedMetricFont(size: 17, weight: .bold))
-                .foregroundStyle(color)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .frame(width: DialCardLayout.sideColumn - 4, alignment: Alignment(horizontal: alignment, vertical: .center))
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-extension DialFaceStyle {
-    static func report(scale: CGFloat) -> DialFaceStyle {
-        DialFaceStyle(
-            ratioFont: ReportBrandTheme.roundedMetricFont(size: 44 * scale, weight: .heavy),
-            badgeFont: ReportBrandTheme.displayFont(size: max(11, 13 * scale), weight: .semibold),
-            textPrimary: ReportBrandTheme.textPrimary,
-            divider: ReportBrandTheme.divider,
-            work: ReportBrandTheme.workGreen,
-            relax: ReportBrandTheme.alertRed
-        )
     }
 }
 

@@ -99,15 +99,24 @@ final class PinnedDialTests: XCTestCase {
     }
 
     func testRingFitsTheCardOnLargeAndSmallScreens() {
-        XCTAssertEqual(DialCardLayout.pinnedHeight(available: 757), 260)
-        XCTAssertEqual(DialCardLayout.pinnedHeight(available: 554), 208)
         XCTAssertEqual(DialCardLayout(size: CGSize(width: 440, height: 260)).diameter, 196)
-        for size in [CGSize(width: 320, height: 208), CGSize(width: 375, height: 208)] {
+        for size in [CGSize(width: 320, height: 260), CGSize(width: 375, height: 260)] {
             let layout = DialCardLayout(size: size)
             XCTAssertGreaterThan(layout.diameter, 100)
-            XCTAssertGreaterThanOrEqual(layout.ringCenter.y - layout.coverDiameter / 2,
-                                        layout.card.minY + DialCardLayout.padding + DialCardLayout.headerHeight - 1)
-            XCTAssertLessThanOrEqual(layout.ringCenter.y + layout.coverDiameter / 2, layout.card.maxY)
+            XCTAssertGreaterThanOrEqual(layout.ringCenter.y - layout.diameter / 2,
+                                        layout.card.minY + DialCardLayout.padding + DialCardLayout.headerHeight)
+            XCTAssertLessThanOrEqual(layout.ringCenter.y + layout.diameter / 2, layout.card.maxY)
         }
+    }
+
+    func testTheSpinKnowsHowFarItWasPushedPastAStop() {
+        var spin = DialSpin(fingerDegrees: 340)
+        XCTAssertEqual(spin.overshoot, 0, accuracy: 0.001)
+        spin.move(toFingerDegrees: 20)  // 380
+        XCTAssertEqual(spin.overshoot, 380 - DialHaptics.maxDegrees, accuracy: 0.001)
+
+        spin = DialSpin(fingerDegrees: 20)
+        spin.move(toFingerDegrees: -20)
+        XCTAssertEqual(spin.overshoot, -20 - DialHaptics.minDegrees, accuracy: 0.001)
     }
 }

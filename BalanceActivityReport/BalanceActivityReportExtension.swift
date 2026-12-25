@@ -19,16 +19,6 @@ struct BalanceActivityReportExtension: DeviceActivityReportExtension {
             DailyBalanceReportView(configuration: configuration)
         }
 
-        // The pinned dial card alone. It has no sheet, so one context serves
-        // both bar layouts.
-        DailyBalanceReportScene(
-            context: .dailyDial,
-            isFullReport: false,
-            isDialOnly: true
-        ) { configuration in
-            DailyBalanceReportView(configuration: configuration)
-        }
-
         // Same reports where no floating tab bar covers the sheet's bottom:
         // the card runs flush to the bottom, with no empty strip for the bar.
         DailyBalanceReportScene(

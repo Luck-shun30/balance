@@ -54,40 +54,9 @@ public struct OverviewScreen: View {
         #endif
     }
 
-    /// Launch argument for the simulator: the live layout with placeholders for
-    /// the two reports, so the app-drawn dial can be dragged.
-    private var isDebuggingDialOverlay: Bool {
-        #if DEBUG
-        return ProcessInfo.processInfo.arguments.contains("--debug-dial-overlay")
-        #else
-        return false
-        #endif
-    }
-
-    private var dateBannerText: String {
-        let cal = store.activeCalendar
-        if cal.isDateInToday(store.overviewSelectedDate) {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "MMM d"
-            return "Today, \(formatter.string(from: store.overviewSelectedDate))"
-        } else if cal.isDateInYesterday(store.overviewSelectedDate) {
-            return "Yesterday"
-        } else {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "EEEE, MMM d"
-            return formatter.string(from: store.overviewSelectedDate)
-        }
-    }
-
-    private var dateSubtitleText: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM d, yyyy"
-        return "\(formatter.string(from: store.overviewSelectedDate)) · All Devices"
-    }
-
     public var body: some View {
         Group {
-            if isUsingLiveExtensionDashboard || isDebuggingDialOverlay {
+            if isUsingLiveExtensionDashboard {
                 liveExtensionOverviewShell
             } else {
                 localUnifiedOverviewBody
@@ -112,40 +81,22 @@ public struct OverviewScreen: View {
         }
     }
 
-    // MARK: - Physical Device Live Screen Time Shell (Native iOS 26 Top Bar Safe Area + Host ScrollView)
-    private static let liveDialHeight: CGFloat = 260
-    private static let liveDashboardHeight: CGFloat = 860
-
-    /// The report extension cannot play haptics or signal the app, and its view takes
-    /// every touch inside its bounds. So the host owns the one scroll view, and the
-    /// reports only draw. `--report-touches` hands the touches back to the reports,
-    /// to check on a phone whether the page still scrolls over them.
-    private var reportsTakeTouches: Bool {
-        ProcessInfo.processInfo.arguments.contains("--report-touches")
-    }
-
+    // MARK: - Physical Device Live Screen Time Shell (Native iOS 26 Top Bar Safe Area + Unified Extension ScrollView)
+    /// The report owns the only scroll view, with the title, dial and day stepper
+    /// inside it: its view takes every touch, so the app cannot scroll around it.
     private var liveExtensionOverviewShell: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: BalanceDesign.spacingM) {
-                liveDial
-                    .frame(height: Self.liveDialHeight)
-
-                liveDayStepper
-
-                BalanceSectionHeader(title: "Apps") {
-                    HapticManager.selection()
-                    isShowingFullReport = true
-                }
-                .padding(.horizontal, BalanceDesign.gutter)
-
-                liveReportList
-                    .frame(height: Self.liveDashboardHeight)
-            }
-        }
-        .contentMargins(.bottom, BrandTheme.tabBarContentInset, for: .scrollContent)
+        EmbeddableScreenTimeReportView(
+            selectedDate: store.overviewSelectedDate,
+            isFullScreen: false,
+            reloadToken: reportReloadToken,
+            sheetIsFlushWithBottom: reportSheetIsFlushWithBottom
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(BrandTheme.canvasMidnight.ignoresSafeArea())
-        .navigationTitle("Overview")
-        .navigationBarTitleDisplayMode(.large)
+        // The menu lives in a real bar above the report. Floating it over the report
+        // covered report content, and the extension cannot tell the host to hide it.
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -169,83 +120,31 @@ public struct OverviewScreen: View {
         }
     }
 
-    /// The overlay sits on the report, so the spin keeps its haptics and both scroll together.
-    private var liveDial: some View {
-        ZStack {
-            if isDebuggingDialOverlay {
-                DialDebugPlaceholder()
-            } else {
-                EmbeddableScreenTimeReportView(
-                    selectedDate: store.overviewSelectedDate,
-                    reloadToken: reportReloadToken,
-                    isDialOnly: true
-                )
-                .allowsHitTesting(reportsTakeTouches)
-            }
-            HostDialSpinOverlay()
-        }
-    }
-
-    @ViewBuilder
-    private var liveReportList: some View {
-        if isDebuggingDialOverlay {
-            VStack(spacing: 0) {
-                ForEach(1..<30) { index in
-                    Text("Placeholder row \(index)")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-        } else {
-            EmbeddableScreenTimeReportView(
-                selectedDate: store.overviewSelectedDate,
-                isFullScreen: false,
-                reloadToken: reportReloadToken,
-                sheetIsFlushWithBottom: reportSheetIsFlushWithBottom
-            )
-            .allowsHitTesting(reportsTakeTouches)
-        }
-    }
-
-    private var liveDayStepper: some View {
-        let cal = store.activeCalendar
-        let today = cal.startOfDay(for: Date())
-        let selected = cal.startOfDay(for: store.overviewSelectedDate)
-        let oldest = cal.date(byAdding: .day, value: -6, to: today) ?? today
-        return HStack(spacing: 4) {
-            dayStepButton("chevron.left", label: "Previous Day", delta: -1, enabled: selected > oldest)
-            Text(dateBannerText)
-                .font(BrandTheme.displayFont(size: 17, weight: .bold))
-                .foregroundStyle(BrandTheme.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            dayStepButton("chevron.right", label: "Next Day", delta: 1, enabled: selected < today)
-        }
-    }
-
-    private func dayStepButton(_ symbol: String, label: String, delta: Int, enabled: Bool) -> some View {
-        Button {
-            store.overviewStepDate(byDays: delta)
-        } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(enabled ? BrandTheme.textPrimary : BrandTheme.textSecondary.opacity(0.35))
-                .frame(width: 34, height: 32)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(label)
-    }
-
     // MARK: - Simulator / Sample / Manual Unified Overview Body
     private var localUnifiedOverviewBody: some View {
         let report = store.overviewReport()
 
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
-                DailyRatioDialCard(report: report)
+                VStack(spacing: BalanceDesign.spacingM) {
+                    OverviewDialCard(
+                        totals: DayTotals(
+                            workMinutes: report.totalWorkMinutes,
+                            relaxMinutes: report.totalRelaxMinutes
+                        ),
+                        deviceCount: Set(report.appSummaries.map(\.deviceBadge)).count,
+                        haptic: HapticManager.dial
+                    )
 
-                dateSectionRow
+                    OverviewDayStepper(
+                        title: OverviewDayStepper.title(for: store.overviewSelectedDate, calendar: store.activeCalendar),
+                        canGoBack: true,
+                        canGoForward: !store.activeCalendar.isDateInToday(store.overviewSelectedDate)
+                    ) { store.overviewStepDate(byDays: $0) }
+                    .padding(.horizontal, BalanceDesign.gutter)
+                }
+                // The dial card draws its own gutter.
+                .padding(.horizontal, -BrandTheme.screenGutter)
 
                 activityRhythmCard(report: report)
 
@@ -281,420 +180,9 @@ public struct OverviewScreen: View {
         }
     }
 
-    private var dateChevronPill: some View {
-        let isToday = store.activeCalendar.isDateInToday(store.overviewSelectedDate)
-        return HStack(spacing: 2) {
-            Button {
-                store.overviewStepDate(byDays: -1)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-                    .frame(width: 34, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle(scaleAmount: 0.88))
-            .accessibilityLabel("Previous Day")
-
-            Button {
-                store.overviewStepDate(byDays: 1)
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(!isToday ? BrandTheme.textPrimary : BrandTheme.textSecondary.opacity(0.35))
-                    .frame(width: 34, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle(scaleAmount: 0.88))
-            .disabled(isToday)
-            .accessibilityLabel("Next Day")
-        }
-        .padding(3)
-        .background(Capsule().fill(BrandTheme.raisedSurface))
-        .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
-    }
-}
-
-// MARK: - Live Dial Spin Preview
-
-/// Lies exactly over the report's dial card. Only the ring takes touches. While a
-/// finger spins it, it covers the report's ring with a preview read from the finger
-/// position; it never knows the true ratio.
-private struct HostDialSpinOverlay: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState private var isTouching = false
-    @State private var spin: DialSpin? = nil
-
-    var body: some View {
-        GeometryReader { geo in
-            let layout = DialCardLayout(size: geo.size)
-            ZStack {
-                if let spin {
-                    preview(degrees: spin.degrees, layout: layout)
-                        .position(layout.ringCenter)
-                        .allowsHitTesting(false)
-                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
-                }
-
-                Color.clear
-                    .frame(width: layout.trackDiameter, height: layout.trackDiameter)
-                    .contentShape(DialRingShape())
-                    .gesture(spinGesture(layout: layout))
-                    .position(layout.ringCenter)
-            }
-            .coordinateSpace(name: "hostDial")
-        }
-        // VoiceOver reads the true value from the report underneath.
-        .accessibilityHidden(true)
-        // A cancelled drag never reaches `onEnded`.
-        .onChange(of: isTouching) { _, touching in
-            if !touching { endSpin() }
-        }
-    }
-
-    private func endSpin() {
-        guard spin != nil else { return }
-        HapticManager.dial(.release)
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
-            spin = nil
-        }
-    }
-
-    private func spinGesture(layout: DialCardLayout) -> some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .named("hostDial"))
-            .updating($isTouching) { _, touching, _ in touching = true }
-            .onChanged { value in
-                let finger = DialMapping.fingerDegrees(value.location, center: layout.ringCenter)
-                guard var next = spin else {
-                    spin = DialSpin(fingerDegrees: finger)
-                    HapticManager.dial(.grab)
-                    return
-                }
-                let old = next.degrees
-                next.move(toFingerDegrees: finger)
-                if let kind = DialHaptics.event(from: old, to: next.degrees) {
-                    HapticManager.dial(kind)
-                }
-                spin = next
-            }
-            .onEnded { _ in endSpin() }
-    }
-
-    private func preview(degrees: Double, layout: DialCardLayout) -> some View {
-        ZStack {
-            Circle()
-                .fill(BrandTheme.surfaceGraphite)
-                .frame(width: layout.coverDiameter, height: layout.coverDiameter)
-            DialFace(
-                degrees: degrees,
-                ratioText: DialMapping.ratioText(degrees: degrees),
-                badgeText: "Preview",
-                badgeColor: degrees >= DialHaptics.boundaryDegrees ? BrandTheme.workGreen : BrandTheme.alertRed,
-                layout: layout,
-                style: .host(scale: layout.scale),
-                animatesChanges: false
-            )
-        }
-    }
-}
-
-private extension DialFaceStyle {
-    static func host(scale: CGFloat) -> DialFaceStyle {
-        DialFaceStyle(
-            ratioFont: BrandTheme.roundedMetricFont(size: 44 * scale, weight: .heavy),
-            badgeFont: BrandTheme.displayFont(size: max(11, 13 * scale), weight: .semibold),
-            textPrimary: BrandTheme.textPrimary,
-            divider: BrandTheme.divider,
-            work: BrandTheme.workGreen,
-            relax: BrandTheme.alertRed
-        )
-    }
-}
-
-/// Stands in for the report's card under `--debug-dial-overlay`.
-private struct DialDebugPlaceholder: View {
-    var body: some View {
-        GeometryReader { geo in
-            let layout = DialCardLayout(size: geo.size)
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(BrandTheme.surfaceGraphite)
-                    .frame(width: layout.card.width, height: layout.card.height)
-                    .offset(x: layout.card.minX, y: layout.card.minY)
-                DialFace(
-                    degrees: 240,
-                    ratioText: DialMapping.ratioText(degrees: 240),
-                    badgeText: "PLACEHOLDER",
-                    badgeColor: BrandTheme.textSecondary,
-                    layout: layout,
-                    style: .host(scale: layout.scale)
-                )
-                .position(layout.ringCenter)
-            }
-        }
-    }
-}
-
-// MARK: - Isolated 120Hz Interactive Dial Card
-
-private struct DailyRatioDialCard: View {
-    let report: PeriodReportSummary
-
-    @State private var isScrubbing: Bool = false
-    @State private var scrubAngleDegrees: Double = 0.0
-    @State private var lastTouchAngle: Double? = nil
-
-    /// Nil when there is no time to split.
-    private func naturalReportDegrees() -> Double? {
-        DialMapping.degrees(workMinutes: report.totalWorkMinutes, relaxMinutes: report.totalRelaxMinutes)
-    }
-
-    private var currentAngleDegrees: Double {
-        isScrubbing ? scrubAngleDegrees : (naturalReportDegrees() ?? DialHaptics.boundaryDegrees)
-    }
-
-    private var isWorkDominant: Bool {
-        currentAngleDegrees >= DialHaptics.boundaryDegrees
-    }
-
-    /// True when the day has work or relax time. A ratio needs data to exist.
-    private var hasAnyActivity: Bool {
-        report.totalWorkMinutes + report.totalRelaxMinutes > 0
-    }
-
-    private var ratioDisplayString: String {
-        isScrubbing ? DialMapping.ratioText(degrees: scrubAngleDegrees) : report.ratioDisplay
-    }
-
-    private var statusBadge: (text: String, color: Color) {
-        // No data must never read as a 1:1 day. Say what is missing instead.
-        if !hasAnyActivity {
-            return ("No activity yet", BrandTheme.textSecondary)
-        }
-        if report.totalRelaxMinutes <= 0 {
-            return ("No relax time yet", BrandTheme.textSecondary)
-        }
-        if report.totalWorkMinutes <= 0 {
-            return ("No work time yet", BrandTheme.textSecondary)
-        }
-
-        let color = isWorkDominant ? BrandTheme.workGreen : BrandTheme.alertRed
-
-        if isScrubbing {
-            return ("Preview", color)
-        }
-        if abs(currentAngleDegrees - DialHaptics.boundaryDegrees) < 1 {
-            return ("Even", BrandTheme.textPrimary.opacity(0.8))
-        }
-        return (isWorkDominant ? "Work leads" : "Relax leads", color)
-    }
-
-    private var simulatedDurations: (work: Int, relax: Int) {
-        if isScrubbing {
-            let baseTotal = max(60, report.totalWorkMinutes + report.totalRelaxMinutes)
-            let workFrac = scrubAngleDegrees / 360.0
-            let relaxFrac = 1.0 - workFrac
-            return (
-                Int((Double(baseTotal) * workFrac).rounded()),
-                Int((Double(baseTotal) * relaxFrac).rounded())
-            )
-        }
-        return (report.totalWorkMinutes, report.totalRelaxMinutes)
-    }
-
-    private func pipTouchAngle(_ point: CGPoint, in center: CGPoint) -> Double {
-        atan2(point.y - center.y, point.x - center.x) * 180.0 / Double.pi
-    }
-
-    private var dialTitle: some View {
-        Text("Daily Ratio")
-            .font(BrandTheme.captionFont(size: 14, weight: .medium))
-            .foregroundStyle(BrandTheme.textSecondary)
-            .lineLimit(1)
-    }
-
-    private var dialStatePill: some View {
-        let hasActivity = hasAnyActivity
-        let isWorkLead = report.totalWorkMinutes >= report.totalRelaxMinutes
-        return HStack(spacing: 4) {
-            Image(systemName: hasActivity ? (isWorkLead ? "arrow.up.right" : "arrow.down.right") : "clock")
-                .font(.system(size: 11, weight: .bold))
-            Text(hasActivity ? "Active Today" : "Awaiting Activity")
-                .font(BrandTheme.captionFont(size: 13, weight: .semibold))
-                .lineLimit(1)
-        }
-        .foregroundStyle(hasActivity
-                         ? (isWorkLead ? BrandTheme.workGreen : BrandTheme.alertRed)
-                         : BrandTheme.textSecondary)
-        .fixedSize()
-    }
-
-    var body: some View {
-        let currentDeg = currentAngleDegrees
-        let badge = statusBadge
-        let durations = simulatedDurations
-
-        VStack(alignment: .leading, spacing: 16) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    dialTitle
-                    Spacer(minLength: 8)
-                    dialStatePill
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    dialTitle
-                    dialStatePill
-                }
-            }
-
-            GeometryReader { geo in
-                let dialCenter = CGPoint(x: geo.size.width / 2.0, y: geo.size.height / 2.0)
-                // The ring shrinks with the card, so large text pushes the ring
-                // smaller instead of spilling out of the card.
-                let ringDiameter = min(196.0, max(140.0, geo.size.width - 4))
-                let trackDiameter = ringDiameter - 24
-                let radius = trackDiameter / 2.0
-
-                ZStack {
-                    DialFace(
-                        degrees: hasAnyActivity ? currentDeg : nil,
-                        ratioText: ratioDisplayString,
-                        badgeText: badge.text,
-                        badgeColor: badge.color,
-                        layout: DialCardLayout(diameter: ringDiameter),
-                        style: .host(scale: 1),
-                        growsIn: true,
-                        animatesChanges: !isScrubbing
-                    )
-
-                    if hasAnyActivity {
-                    let scrubGesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("ratioDial"))
-                        .onChanged { val in
-                            let touch = pipTouchAngle(val.location, in: dialCenter)
-                            if !isScrubbing {
-                                scrubAngleDegrees = min(DialHaptics.maxDegrees, max(DialHaptics.minDegrees, currentAngleDegrees))
-                                isScrubbing = true
-                                lastTouchAngle = touch
-                                HapticManager.dial(.grab)
-                                return
-                            }
-                            guard let last = lastTouchAngle else {
-                                lastTouchAngle = touch
-                                return
-                            }
-                            var delta = touch - last
-                            if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
-                            lastTouchAngle = touch
-
-                            let newAngle = min(DialHaptics.maxDegrees, max(DialHaptics.minDegrees, scrubAngleDegrees + delta))
-                            if let kind = DialHaptics.event(from: scrubAngleDegrees, to: newAngle) {
-                                HapticManager.dial(kind)
-                            }
-                            scrubAngleDegrees = newAngle
-                        }
-                        .onEnded { _ in
-                            guard isScrubbing else { return }
-                            HapticManager.dial(.release)
-                            lastTouchAngle = nil
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
-                                isScrubbing = false
-                            }
-                        }
-
-                    Circle()
-                        .stroke(Color.white.opacity(0.001), lineWidth: 44)
-                        .frame(width: trackDiameter, height: trackDiameter)
-                        .contentShape(Circle().stroke(lineWidth: 44))
-                        .highPriorityGesture(scrubGesture)
-
-                    // `DialFace` draws the handle. This is its touch target.
-                    let rad = (currentDeg - 90.0) * .pi / 180.0
-                    Circle()
-                        .fill(Color.white.opacity(0.001))
-                        .frame(width: 56, height: 56)
-                        .contentShape(Circle())
-                        .offset(x: radius * CGFloat(cos(rad)), y: radius * CGFloat(sin(rad)))
-                        .highPriorityGesture(scrubGesture)
-                        .accessibilityElement()
-                        .accessibilityLabel("Ratio handle. Drag around the ring to preview the ratio")
-                        .accessibilityValue(ratioDisplayString)
-                    }
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .coordinateSpace(name: "ratioDial")
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 204)
-
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Work Time")
-                        .font(BrandTheme.captionFont(size: 12, weight: .medium))
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Text(DurationFormatting.shortHoursMinutes(minutes: durations.work))
-                        .font(BrandTheme.roundedMetricFont(size: 17, weight: .bold))
-                        .foregroundStyle(isWorkDominant ? BrandTheme.workGreen : BrandTheme.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text("Relax Time")
-                        .font(BrandTheme.captionFont(size: 12, weight: .medium))
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Text(DurationFormatting.shortHoursMinutes(minutes: durations.relax))
-                        .font(BrandTheme.roundedMetricFont(size: 17, weight: .bold))
-                        .foregroundStyle(!isWorkDominant ? BrandTheme.alertRed : BrandTheme.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-            }
-            .padding(.top, 4)
-            .overlay(alignment: .top) {
-                Rectangle().fill(BrandTheme.divider).frame(height: 0.5)
-            }
-        }
-        .telemetryCard(padding: 20, cornerRadius: 26)
-    }
 }
 
 private extension OverviewScreen {
-
-    private var dateSectionRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center) {
-                dateTextBlock
-                Spacer(minLength: 12)
-                dateChevronPill
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                dateTextBlock
-                HStack {
-                    Spacer(minLength: 0)
-                    dateChevronPill
-                }
-            }
-        }
-        .padding(.horizontal, 2)
-    }
-
-    private var dateTextBlock: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(dateBannerText)
-                .font(BrandTheme.displayFont(size: 22, weight: .bold))
-                .foregroundStyle(BrandTheme.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-
-            Text(dateSubtitleText)
-                .font(BrandTheme.captionFont(size: 13, weight: .regular))
-                .foregroundStyle(BrandTheme.textSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-    }
 
     private func activityRhythmCard(report: PeriodReportSummary) -> some View {
         let totalMins = report.totalWorkMinutes + report.totalRelaxMinutes
