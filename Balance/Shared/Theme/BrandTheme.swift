@@ -145,6 +145,22 @@ public enum BrandTheme {
 
     // MARK: - Typography Tokens (Barlow Primary + Inter Secondary)
 
+    /// The one place that sets the font of every navigation title, large and inline.
+    /// Only the fonts are set: a custom `UINavigationBarAppearance` would replace
+    /// the iOS 26 bar background and scroll edge effect. Colors stay automatic.
+    public static func applyNavigationTitleFonts() {
+        #if canImport(UIKit) && os(iOS)
+        FontRegistration.registerFontsIfNeeded()
+        let bar = UINavigationBar.appearance()
+        if let large = UIFont(name: "BarlowSemiCondensed-Bold", size: 34) {
+            bar.largeTitleTextAttributes = [.font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: large)]
+        }
+        if let inline = UIFont(name: "BarlowSemiCondensed-Bold", size: 17) {
+            bar.titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: inline)]
+        }
+        #endif
+    }
+
     /// Main Barlow Font Family for headlines, hero metrics, buttons, and primary elements
     public static func displayFont(size: CGFloat, weight: Font.Weight = .bold) -> Font {
         FontRegistration.registerFontsIfNeeded()

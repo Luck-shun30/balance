@@ -8,6 +8,7 @@ struct BalanceApp: App {
 
     public init() {
         FontRegistration.registerFontsIfNeeded()
+        BrandTheme.applyNavigationTitleFonts()
     }
 
     var body: some Scene {
