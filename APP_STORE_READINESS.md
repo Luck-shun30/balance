@@ -46,7 +46,7 @@ Checked against Apple's documentation on 2026-12-25.
   now filters for the current user, on all of their devices. Before, `users: .all`
   could include children in a Family Sharing group.
 - [ ] **Do not request `com.apple.developer.family-controls.app-and-website-usage`.**
-  It is a separate entitlement for direct data access. Balance does not use it.
+  It is a separate entitlement for direct data access. Ballast does not use it.
 - [ ] **Keep the reviewer demo path.** App Review must be able to use the app
   without their own Screen Time data. See section 7.
 
@@ -92,7 +92,7 @@ The test targets keep `balance.BalanceTests` and `balance.BalanceUITests`.
 - [ ] **Add the manifest to each extension** that touches the same APIs
   (report extension, widgets, device monitor). The widget extension ships in the
   same upload, so it needs its own copy.
-- [ ] **App Privacy answers in App Store Connect.** Balance collects nothing and
+- [ ] **App Privacy answers in App Store Connect.** Ballast collects nothing and
   sends nothing off the device. Answer "Data Not Collected". Be exact: Screen Time
   data never leaves the device.
 - [ ] **Privacy policy URL.** App Store Connect requires one even when you collect
@@ -141,7 +141,7 @@ The test targets keep `balance.BalanceTests` and `balance.BalanceUITests`.
   option today: it always ends in live Screen Time mode. Sample data is a picker in
   the Screen Time screen that opens from Settings. Test that path on a release build,
   or add a sample choice to onboarding, and then write the exact steps here.
-- [ ] **Say what the app does and does not do.** Balance reads totals and shows a
+- [ ] **Say what the app does and does not do.** Ballast reads totals and shows a
   ratio. It does not block apps, set limits, or report on another person.
 - [ ] **Add the demo account or build flag** the review notes mention, so both
   agree.
@@ -169,7 +169,7 @@ rule, but a reviewer who cannot read the numbers will reject the app.
 - [ ] Terms of use (not required without purchases, but useful).
 - [ ] A contact email that a person answers.
 
-## 10. Things Balance does not need
+## 10. Things Ballast does not need
 
 - No in-app purchase or subscription setup (no purchases in the app).
 - No account or login system.
@@ -186,7 +186,7 @@ rule, but a reviewer who cannot read the numbers will reject the app.
   third-party SDK. Data is stored in the app container and in an App Group used by
   the app, its widgets and its report extension on the same device.
 - What is not done: no app blocking, no downtime schedules, no limits, no reports
-  on another person. Balance is a personal dashboard, not parental control.
+  on another person. Ballast is a personal dashboard, not parental control.
 - Deletion: Settings > Reset Local Data resets the app's own store. It does **not**
   yet clear the saved app selections, category overrides or the monitor's daily log
   in the App Group (`deleteAllLocalData` in `AppDataStore.swift`). Fix that before the
