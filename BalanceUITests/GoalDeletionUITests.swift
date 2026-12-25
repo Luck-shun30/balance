@@ -53,12 +53,13 @@ final class GoalDeletionUITests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 10))
 
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4)).press(forDuration: 1.2)
-        // The toolbar also has "Select"; the context menu's copy is the last one.
-        let menuEdit = app.buttons.matching(identifier: "Delete").firstMatch
-        XCTAssertTrue(menuEdit.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Delete"].firstMatch.waitForExistence(timeout: 3))
         attach(app, "goal-menu")
-        let selects = app.buttons.matching(NSPredicate(format: "label == 'Select'"))
-        selects.element(boundBy: selects.count - 1).tap()
+        // The toolbar also has "Select"; the context menu's copy is the lower one.
+        let selects = app.buttons.matching(NSPredicate(format: "label == 'Select'")).allElementsBoundByIndex
+        let menuSelect = try XCTUnwrap(selects.max { $0.frame.minY < $1.frame.minY })
+        XCTAssertGreaterThan(menuSelect.frame.minY, 150)
+        menuSelect.tap()
 
         XCTAssertTrue(app.buttons["Delete (1)"].waitForExistence(timeout: 3))
         app.buttons["Select All"].tap()
