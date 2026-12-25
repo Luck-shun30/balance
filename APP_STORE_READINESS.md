@@ -1,7 +1,7 @@
-# Ballast — App Store readiness checklist
+# Moiety — App Store readiness checklist
 
 Planning list. Items ticked below are done in the project.
-This list is specific to Ballast (the Xcode project and targets are still named Balance): an iOS app that reads Screen Time through
+This list is specific to Moiety (the Xcode project and targets are still named Balance): an iOS app that reads Screen Time through
 Family Controls, Device Activity, a report extension and Home Screen widgets.
 
 ---
@@ -10,11 +10,11 @@ Family Controls, Device Activity, a report extension and Home Screen widgets.
 
 Checked against Apple's documentation on 2026-12-25.
 
-- [x] **Settle the name and the bundle IDs.** The app is called Ballast (chosen by
+- [x] **Settle the name and the bundle IDs.** The app is called Moiety (chosen by
   Lakshan on 2026-12-24). The bundle IDs are in section 2. Each request is tied to one
   bundle ID, and a bundle ID change means asking again
   ([Changing the bundle identifier](https://developer.apple.com/documentation/xcode/changing-the-bundle-identifier)).
-- [ ] **Reserve "Ballast" in App Store Connect before you send the requests.** Only App
+- [ ] **Reserve "Moiety" in App Store Connect before you send the requests.** Only App
   Store Connect shows whether the name is free.
 - [ ] **Register the final App IDs** in Certificates, Identifiers & Profiles, with
   the Family Controls and App Groups capabilities. Use explicit IDs, not wildcards.
@@ -40,13 +40,13 @@ Checked against Apple's documentation on 2026-12-25.
   "Assigned". Click the info button and check that Provisioning Support lists App
   Store distribution. Apple publishes no review time. Developers report from about
   four business days to more than a month, so do not set a release date yet.
-- [ ] **State the Screen Time reason clearly in each request.** Ballast shows a
+- [ ] **State the Screen Time reason clearly in each request.** Moiety shows a
   Work-to-Relax ratio. It does not block apps or set limits. Say this in the form.
 - [x] **Limit the reports to the person's own data.** Every `DeviceActivityFilter`
   now filters for the current user, on all of their devices. Before, `users: .all`
   could include children in a Family Sharing group.
 - [ ] **Do not request `com.apple.developer.family-controls.app-and-website-usage`.**
-  It is a separate entitlement for direct data access. Ballast does not use it.
+  It is a separate entitlement for direct data access. Moiety does not use it.
 - [ ] **Keep the reviewer demo path.** App Review must be able to use the app
   without their own Screen Time data. See section 7.
 
@@ -77,11 +77,11 @@ The test targets keep `balance.BalanceTests` and `balance.BalanceUITests`.
 ## 3. Required Info.plist keys (currently missing)
 
 - [ ] **`NSFamilyControlsUsageDescription`** — a short sentence shown when the app
-  asks for Screen Time access. Example: "Ballast reads your Screen Time totals to
+  asks for Screen Time access. Example: "Moiety reads your Screen Time totals to
   show your Work to Relax ratio. All data stays on this device."
 - [ ] **`NSSupportsLiveActivities`**: the repo has no ActivityKit code, so leave this
   key out. Add it only if a Live Activity ships before submission.
-- [x] **`CFBundleDisplayName`** on the app target is "Ballast".
+- [x] **`CFBundleDisplayName`** on the app target is "Moiety".
 - [ ] **Check the four extension Info.plists** (`-Info.plist` files already exist).
 
 ## 4. Privacy — Apple requires these now
@@ -92,7 +92,7 @@ The test targets keep `balance.BalanceTests` and `balance.BalanceUITests`.
 - [ ] **Add the manifest to each extension** that touches the same APIs
   (report extension, widgets, device monitor). The widget extension ships in the
   same upload, so it needs its own copy.
-- [ ] **App Privacy answers in App Store Connect.** Ballast collects nothing and
+- [ ] **App Privacy answers in App Store Connect.** Moiety collects nothing and
   sends nothing off the device. Answer "Data Not Collected". Be exact: Screen Time
   data never leaves the device.
 - [ ] **Privacy policy URL.** App Store Connect requires one even when you collect
@@ -105,9 +105,10 @@ The test targets keep `balance.BalanceTests` and `balance.BalanceUITests`.
 
 ## 5. Store listing content
 
-- [ ] **Check the trademark for "Ballast".** Search the USPTO and UK IPO records. In the
-  US App Store on 2026-12-25, two apps started with the word: a utility (Ballast
-  Finder) and a game (Ballast Descent).
+- [ ] **Check the trademark for "Moiety".** Search the USPTO and UK IPO records. No app
+  in the US App Store had the name on 2026-12-25, but a company called
+  [Moiety, Inc.](https://apps.apple.com/us/developer/moiety-inc/id1153961827) is an App
+  Store developer and is reported to have had a scheduling app with this name.
 - [ ] **App name** (30 characters) and **subtitle** (30 characters).
 - [ ] **Description**: what the ratio is, how to read it, that it is private.
 - [ ] **Keywords** (100 characters).
@@ -141,7 +142,7 @@ The test targets keep `balance.BalanceTests` and `balance.BalanceUITests`.
   option today: it always ends in live Screen Time mode. Sample data is a picker in
   the Screen Time screen that opens from Settings. Test that path on a release build,
   or add a sample choice to onboarding, and then write the exact steps here.
-- [ ] **Say what the app does and does not do.** Ballast reads totals and shows a
+- [ ] **Say what the app does and does not do.** Moiety reads totals and shows a
   ratio. It does not block apps, set limits, or report on another person.
 - [ ] **Add the demo account or build flag** the review notes mention, so both
   agree.
@@ -169,7 +170,7 @@ rule, but a reviewer who cannot read the numbers will reject the app.
 - [ ] Terms of use (not required without purchases, but useful).
 - [ ] A contact email that a person answers.
 
-## 10. Things Ballast does not need
+## 10. Things Moiety does not need
 
 - No in-app purchase or subscription setup (no purchases in the app).
 - No account or login system.
@@ -186,7 +187,7 @@ rule, but a reviewer who cannot read the numbers will reject the app.
   third-party SDK. Data is stored in the app container and in an App Group used by
   the app, its widgets and its report extension on the same device.
 - What is not done: no app blocking, no downtime schedules, no limits, no reports
-  on another person. Ballast is a personal dashboard, not parental control.
+  on another person. Moiety is a personal dashboard, not parental control.
 - Deletion: Settings > Reset Local Data resets the app's own store. It does **not**
   yet clear the saved app selections, category overrides or the monitor's daily log
   in the App Group (`deleteAllLocalData` in `AppDataStore.swift`). Fix that before the
