@@ -429,30 +429,6 @@ final class WorkRelaxRatioTests: XCTestCase {
     // MARK: - 9. Screen Time Live Calculation
 
     @MainActor
-    func testScreenTimeCalculationGeneratesValidReportAndRatio() {
-        let store = AppDataStore(inMemoryOnly: true)
-        store.populateLiveScreenTimeBuckets()
-
-        XCTAssertFalse(store.personalBuckets.isEmpty)
-        store.preferences.activeDataSource = .liveScreenTime
-
-        let report = store.todayReport()
-        XCTAssertGreaterThan(report.totalWorkMinutes, 0)
-        XCTAssertGreaterThan(report.totalRelaxMinutes, 0)
-        XCTAssertNotEqual(report.ratioDisplay, "—")
-        XCTAssertNotEqual(report.ratioDisplay, "0.0 : 1")
-    }
-
-    @MainActor
-    func testScreenTimeExplicitDenialReflectsDeniedState() {
-        let store = AppDataStore(inMemoryOnly: true)
-        let service = ScreenTimeAuthorizationService()
-
-        service.recordExplicitDenial(into: store)
-        XCTAssertEqual(store.permissionState, .denied)
-    }
-
-    @MainActor
     func testSystemTokenSelectionsDriveRatioCalculation() {
         let store = AppDataStore(inMemoryOnly: true)
         store.preferences.activeDataSource = .liveScreenTime

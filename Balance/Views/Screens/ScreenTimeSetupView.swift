@@ -8,8 +8,6 @@ public struct ScreenTimeSetupView: View {
     @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
     @Environment(\.dismiss) private var dismiss
 
-    @State private var isProcessing: Bool = false
-    @State private var showPermissionAlert: Bool = false
     #if canImport(FamilyControls) && os(iOS)
     @State private var showWorkPicker: Bool = false
     @State private var showRelaxPicker: Bool = false
@@ -58,22 +56,6 @@ public struct ScreenTimeSetupView: View {
                     .foregroundStyle(BrandTheme.accentBlue)
                 }
             }
-            .alert("“Balance” Would Like to Access Screen Time", isPresented: $showPermissionAlert) {
-                Button("Allow") {
-                    HapticManager.success()
-                    isProcessing = true
-                    Task {
-                        await screenTimeService.requestIndividualAuthorization(store: store)
-                        isProcessing = false
-                    }
-                }
-                Button("Don't Allow", role: .cancel) {
-                    HapticManager.warning()
-                    screenTimeService.recordExplicitDenial(into: store)
-                }
-            } message: {
-                Text("Balance uses Screen Time to monitor your classified app activity and calculate your live Work & Relax ratio entirely on-device.")
-            }
         }
     }
 
@@ -103,7 +85,7 @@ public struct ScreenTimeSetupView: View {
                             .strokeBorder(statusColor.opacity(0.4), lineWidth: 1)
                     )
 
-                Image(systemName: isAuthorized ? "checkmark.shield.fill" : (store.permissionState == .denied ? "xmark.shield.fill" : "hourglass"))
+                Image(systemName: isAuthorized ? "checkmark.shield.fill" : (store.permissionState == .notDetermined ? "hourglass" : "xmark.shield.fill"))
                     .font(.system(size: 28, weight: .semibold))
                     .foregroundStyle(statusColor)
             }
@@ -147,30 +129,32 @@ public struct ScreenTimeSetupView: View {
                 .foregroundStyle(BrandTheme.textSecondary)
 
             if !isAuthorized {
+                Text(screenTimeService.accessMessage(for: store.permissionState))
+                    .font(BrandTheme.captionFont(size: 13, weight: .regular))
+                    .foregroundStyle(BrandTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 Button {
                     HapticManager.mediumImpact()
-                    showPermissionAlert = true
+                    Task { await screenTimeService.requestIndividualAuthorization(store: store) }
                 } label: {
                     HStack(spacing: 10) {
-                        if isProcessing {
+                        if screenTimeService.isRequestingAuthorization {
                             ProgressView()
                                 .tint(Color.white)
-                        } else {
-                            Image(systemName: "lock.open.fill")
-                                .font(.system(size: 15, weight: .bold))
                         }
 
-                        Text(store.permissionState == .denied ? "REQUEST SCREEN TIME AGAIN" : "AUTHORIZE SCREEN TIME ACCESS")
+                        Text(store.permissionState == .notDetermined ? "CONTINUE" : "TRY AGAIN")
                             .font(BrandTheme.displayFont(size: 14, weight: .bold))
                             .tracking(0.5)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .foregroundStyle(Color.white)
-                    .background(Capsule().fill(store.permissionState == .denied ? BrandTheme.alertRed : BrandTheme.accentBlue))
+                    .background(Capsule().fill(BrandTheme.accentBlue))
                 }
                 .buttonStyle(PressStyle())
-                .disabled(isProcessing)
+                .disabled(screenTimeService.isRequestingAuthorization)
             } else {
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark.circle.fill")
@@ -441,16 +425,11 @@ public struct ScreenTimeSetupView: View {
         switch store.permissionState {
         case .authorized: return BrandTheme.workGreen
         case .notDetermined: return BrandTheme.accentBlue
-        case .denied, .restricted: return BrandTheme.alertRed
-        case .simulatorOrEntitlementUnavailable: return BrandTheme.accentBlue
+        case .denied, .restricted, .simulatorOrEntitlementUnavailable: return BrandTheme.alertRed
         }
     }
 
     private var statusText: String {
-        switch store.permissionState {
-        case .authorized: return "ALLOWED"
-        case .denied, .restricted: return "DENIED"
-        case .notDetermined, .simulatorOrEntitlementUnavailable: return "NOT DETERMINED"
-        }
+        store.permissionState.shortLabel.uppercased()
     }
 }

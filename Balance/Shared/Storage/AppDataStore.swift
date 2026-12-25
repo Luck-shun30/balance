@@ -500,10 +500,6 @@ public enum WidgetBridgeStore {
         if let source {
             preferences.activeDataSource = source
         }
-        if preferences.activeDataSource == .liveScreenTime && personalBuckets.isEmpty && !hasRegisteredSystemTokens {
-            // Only populate sample fallback if no real system tokens were chosen
-            personalBuckets = []
-        }
         preferences.onboardingStep = .completed
         preferences.hasCompletedOnboarding = true
         triggerHaptic(.success)
@@ -524,18 +520,10 @@ public enum WidgetBridgeStore {
         persistAndSync(now: now)
     }
 
-    public func populateLiveScreenTimeBuckets(now: Date = Date()) {
-        let cal = activeCalendar
-        if hasRegisteredSystemTokens {
-            // If user picked real FamilyControls tokens, generate initial baseline sessions mapped strictly to their selected tokens if empty,
-            // or leave clean so only their actual apps are ever represented.
-            if personalBuckets.isEmpty {
-                self.personalBuckets = []
-            }
-        } else {
-            // Seed calibrated baseline for tests/simulator exploration when no real tokens exist
-            self.personalBuckets = SampleDataGenerator.sampleUsageBuckets(calendar: cal, now: now)
-        }
+    /// Earlier versions could save sample activity as the person's own. Sample data belongs only
+    /// to `.sampleData` mode, so drop any that reached the personal records.
+    func removeSampleBucketsFromPersonalData() {
+        personalBuckets.removeAll { $0.sourceType == .sampleSeed }
     }
 
     // MARK: - App Classification Management
@@ -1202,6 +1190,13 @@ public enum WidgetBridgeStore {
             refreshState.failureCategory = .none
             refreshState.staleSince = nil
             preferences.lastSuccessfulRefresh = now
+        } else if preferences.activeDataSource == .manualOnly {
+            // The manual log needs no Screen Time access, so it is never stale.
+            refreshState.status = .fresh
+            refreshState.lastSuccessAt = now
+            refreshState.failureCategory = .none
+            refreshState.staleSince = nil
+            preferences.lastSuccessfulRefresh = now
         } else if permissionState == .authorized {
             let multiSnapshots = MultiDeviceReportBridge.loadAllSnapshots()
             if !multiSnapshots.isEmpty {
@@ -1209,22 +1204,16 @@ public enum WidgetBridgeStore {
             } else if let monitorLog = ScreenTimeMonitorBridge.loadLog() {
                 ingestMonitorLog(monitorLog, now: now)
             }
-            if personalBuckets.isEmpty {
-                populateLiveScreenTimeBuckets(now: now)
-            }
             refreshState.status = .fresh
             refreshState.lastSuccessAt = now
             refreshState.failureCategory = .none
             refreshState.staleSince = nil
             preferences.lastSuccessfulRefresh = now
-        } else if permissionState == .simulatorOrEntitlementUnavailable {
-            refreshState.status = .fresh
-            refreshState.lastSuccessAt = now
-            refreshState.failureCategory = .simulatorUnsupported
-            preferences.lastSuccessfulRefresh = now
         } else {
             refreshState.status = .stale
-            refreshState.failureCategory = .permissionRevoked
+            refreshState.failureCategory = permissionState == .simulatorOrEntitlementUnavailable
+                ? .simulatorUnsupported
+                : .permissionRevoked
             if refreshState.staleSince == nil {
                 refreshState.staleSince = now
             }
@@ -1447,6 +1436,7 @@ public enum WidgetBridgeStore {
                 self.preferences = payload.preferences
                 self.classifications = payload.classifications
                 self.personalBuckets = payload.personalBuckets
+                self.removeSampleBucketsFromPersonalData()
                 self.personalAdjustments = payload.personalAdjustments
                 self.sampleAdjustments = payload.sampleAdjustments
                 self.goals = payload.goals
