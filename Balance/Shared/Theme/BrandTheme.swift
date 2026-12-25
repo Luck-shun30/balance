@@ -1,4 +1,5 @@
 import SwiftUI
+import os
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -319,6 +320,8 @@ public enum HapticManager {
     @MainActor private static let lightGenerator = UIImpactFeedbackGenerator(style: .light)
     @MainActor private static let mediumGenerator = UIImpactFeedbackGenerator(style: .medium)
     @MainActor private static let notificationGenerator = UINotificationFeedbackGenerator()
+    @MainActor private static let heavyGenerator = UIImpactFeedbackGenerator(style: .heavy)
+    @MainActor private static let softGenerator = UIImpactFeedbackGenerator(style: .soft)
     #endif
 
     public static var isEnabled: Bool {
@@ -340,7 +343,41 @@ public enum HapticManager {
         mediumGenerator.prepare()
         rigidGenerator.prepare()
         lightGenerator.prepare()
+        heavyGenerator.prepare()
+        softGenerator.prepare()
         #endif
+    }
+
+    @MainActor private static var dialThrottle = DialHapticThrottle()
+
+    /// The single playback point for both Overview dials.
+    @MainActor
+    public static func dial(_ kind: ReportHapticKind) {
+        guard isEnabled else {
+            HapticLog.logger.log("skip \(kind.logName, privacy: .public): haptics off")
+            return
+        }
+        guard dialThrottle.admit(kind, at: ProcessInfo.processInfo.systemUptime) else { return }
+        HapticLog.logger.log("play \(kind.logName, privacy: .public)")
+        switch kind {
+        case .grab:
+            prepareDial()
+            mediumImpact()
+        case .detent:
+            rigidTick()
+        case .release:
+            lightTick()
+        case .boundary:
+            #if canImport(UIKit)
+            softGenerator.impactOccurred(intensity: 1.0)
+            softGenerator.prepare()
+            #endif
+        case .endStop:
+            #if canImport(UIKit)
+            heavyGenerator.impactOccurred(intensity: 1.0)
+            heavyGenerator.prepare()
+            #endif
+        }
     }
 
     @MainActor

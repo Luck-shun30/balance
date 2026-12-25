@@ -1,4 +1,5 @@
 import SwiftUI
+import os
 
 public struct RootContainerView: View {
     @EnvironmentObject private var store: AppDataStore
@@ -49,16 +50,11 @@ public struct RootContainerView: View {
         }
         .onAppear {
             ReportHapticBridge.startHostListener { kind in
-                guard store.preferences.hapticsEnabled else { return }
-                switch kind {
-                case .grab:
-                    HapticManager.prepareDial()
-                    HapticManager.mediumImpact()
-                case .detent:
-                    HapticManager.rigidTick()
-                case .release:
-                    HapticManager.lightTick()
+                guard store.preferences.hapticsEnabled else {
+                    HapticLog.logger.log("skip \(kind.logName, privacy: .public): haptics off")
+                    return
                 }
+                HapticManager.dial(kind)
             }
             let args = ProcessInfo.processInfo.arguments
             if args.contains("--tab-trends") {
