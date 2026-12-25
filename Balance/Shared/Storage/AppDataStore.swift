@@ -1180,12 +1180,62 @@ public enum WidgetBridgeStore {
         persistAndSync(now: now)
     }
 
-    public func deleteGoal(id: UUID, now: Date = Date()) {
-        goals.removeAll { $0.id == id }
+    /// A removed goal and the position it held, so Undo can put it back unchanged.
+    public struct DeletedGoal: Equatable, Sendable {
+        public let index: Int
+        public let goal: Goal
+    }
+
+    @discardableResult
+    public func deleteGoal(id: UUID, now: Date = Date()) -> [DeletedGoal] {
+        deleteGoals(ids: [id], now: now)
+    }
+
+    /// Removes every listed goal with a single save. Returns what was removed, in list order.
+    @discardableResult
+    public func deleteGoals(ids: Set<UUID>, now: Date = Date()) -> [DeletedGoal] {
+        let removed = goals.enumerated()
+            .filter { ids.contains($0.element.id) }
+            .map { DeletedGoal(index: $0.offset, goal: $0.element) }
+        guard !removed.isEmpty else { return [] }
+
+        goals.removeAll { ids.contains($0.id) }
         if !inMemoryOnly {
-            GoalReminderScheduler.removeReminder(for: id)
+            for item in removed {
+                GoalReminderScheduler.removeReminder(for: item.goal.id)
+            }
         }
         triggerHaptic(.warning)
+        persistAndSync(now: now)
+        return removed
+    }
+
+    /// Reinserts deleted goals at their old positions with their old values.
+    public func restoreGoals(_ deleted: [DeletedGoal], now: Date = Date()) {
+        let missing = deleted
+            .sorted { $0.index < $1.index }
+            .filter { item in !goals.contains { $0.id == item.goal.id } }
+        guard !missing.isEmpty else { return }
+
+        var restored = goals
+        for item in missing {
+            // A goal of the same type may have been activated since the delete.
+            // Pause it so one active goal per type still holds.
+            if item.goal.isActive {
+                for idx in restored.indices where restored[idx].type == item.goal.type && restored[idx].isActive {
+                    restored[idx].pausedAt = now
+                    restored[idx].updatedAt = now
+                }
+            }
+            restored.insert(item.goal, at: min(item.index, restored.count))
+        }
+        goals = restored
+        if !inMemoryOnly {
+            for g in goals {
+                GoalReminderScheduler.syncReminder(for: g)
+            }
+        }
+        triggerHaptic(.success)
         persistAndSync(now: now)
     }
 
