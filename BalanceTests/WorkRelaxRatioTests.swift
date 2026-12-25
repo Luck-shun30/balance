@@ -833,4 +833,146 @@ final class WorkRelaxRatioTests: XCTestCase {
         XCTAssertEqual(relaxSplit.work + relaxSplit.relax, 3600)
     }
 
+    // MARK: - 9. Widget totals while the app is closed
+
+    func testMonitorMilestonesCoverTheDayWithinAppleLimits() {
+        let tiers = ScreenTimeSharedConstants.monitoringMilestoneTiers
+        let all = tiers.flatMap { $0 }
+
+        XCTAssertEqual(all, Array(Set(all)).sorted())
+        XCTAssertEqual(all.last, 23 * 60)
+        XCTAssertTrue(tiers.allSatisfy { $0.count <= 20 })
+        // Work and Relax each register every tier. Apple allows 20 activities per app.
+        XCTAssertLessThanOrEqual(tiers.count * 2, 20)
+
+        let names = ScreenTimeSharedConstants.allMonitoringActivityNames
+        XCTAssertEqual(Set(names).count, names.count)
+        XCTAssertEqual(names.count, tiers.count * 2 + 1)
+        XCTAssertTrue(names.contains(ScreenTimeSharedConstants.workDailyActivityName))
+    }
+
+    private func monitorLog(dayOf date: Date, work: Int, relax: Int) -> MonitorDailyLog {
+        MonitorDailyLog(
+            dayKey: ScreenTimeMonitorBridge.dayKey(for: date),
+            highestWorkMinutes: work,
+            highestRelaxMinutes: relax,
+            lastUpdatedAt: date
+        )
+    }
+
+    private func noonToday() throws -> Date {
+        try XCTUnwrap(Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
+    }
+
+    /// The widget must show what the app would show after reading the same monitor log.
+    @MainActor
+    func testWidgetTotalsMatchTheAppAfterNewMilestonesPastSixHours() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BalanceWidgetTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let now = try noonToday()
+        let store = AppDataStore(inMemoryOnly: true, initialNow: now)
+        store.preferences.activeDataSource = .liveScreenTime
+        store.addOrUpdateAdjustment(ManualAdjustment(
+            localDate: LocalCalendarDay(date: now, calendar: store.activeCalendar),
+            classification: .work,
+            signedDurationSeconds: -90 * 60,
+            reason: "Correction"
+        ), now: now)
+
+        // The app is open here: 60m of work, less than the 90m correction, so the app shows 0.
+        ScreenTimeMonitorBridge.recordThresholdReached(eventName: "work_60m", at: now, in: tempDir)
+        ScreenTimeMonitorBridge.recordThresholdReached(eventName: "relax_30m", at: now, in: tempDir)
+        store.ingestMonitorLog(try XCTUnwrap(ScreenTimeMonitorBridge.loadLog(from: tempDir)), now: now)
+        let baseline = store.widgetBaseline(for: store.todayReport(now: now), now: now)
+        XCTAssertEqual(baseline.workSecondsWithoutMonitor, -90 * 60)
+        XCTAssertEqual(baseline.relaxSecondsWithoutMonitor, 0)
+
+        // The app is closed here. Only the monitor extension runs.
+        let later = now.addingTimeInterval(9 * 3600)
+        ScreenTimeMonitorBridge.recordThresholdReached(eventName: "work_480m", at: later, in: tempDir)
+        ScreenTimeMonitorBridge.recordThresholdReached(eventName: "relax_120m", at: later, in: tempDir)
+        let log = try XCTUnwrap(ScreenTimeMonitorBridge.loadLog(from: tempDir))
+        let widget = try XCTUnwrap(WidgetLiveTotalsResolver.resolve(
+            baseline: baseline,
+            snapshotUpdatedAt: now,
+            monitorLog: log,
+            adjustmentsByDayKey: [:],
+            at: later
+        ))
+
+        // The app is opened again and reads the same log.
+        store.ingestMonitorLog(log, now: later)
+        let app = store.todayReport(now: later)
+        XCTAssertEqual(widget.workMinutes, 390)
+        XCTAssertEqual(widget.workMinutes, app.totalWorkMinutes)
+        XCTAssertEqual(widget.relaxMinutes, app.totalRelaxMinutes)
+        XCTAssertEqual(widget.ratioDisplay, app.ratioDisplay)
+        XCTAssertTrue(widget.isApproximate)
+        XCTAssertFalse(widget.isNewDay)
+    }
+
+    func testWidgetStartsANewDayWithoutTheApp() throws {
+        let yesterday = try noonToday().addingTimeInterval(-24 * 3600)
+        let today = try noonToday()
+        let baseline = WidgetTotalsBaseline(
+            dayKey: ScreenTimeMonitorBridge.dayKey(for: yesterday),
+            dataSourceRaw: DataSourceProvenance.liveScreenTime.rawValue,
+            workSecondsWithoutMonitor: 5400,
+            relaxSecondsWithoutMonitor: 0,
+            addsMonitorMinutes: true
+        )
+        func resolve(_ log: MonitorDailyLog?) -> WidgetLiveTotals? {
+            WidgetLiveTotalsResolver.resolve(
+                baseline: baseline, snapshotUpdatedAt: yesterday, monitorLog: log,
+                adjustmentsByDayKey: [:], at: today
+            )
+        }
+
+        let empty = try XCTUnwrap(resolve(monitorLog(dayOf: yesterday, work: 200, relax: 100)))
+        XCTAssertTrue(empty.isNewDay)
+        XCTAssertEqual(empty.workMinutes, 0)
+        XCTAssertEqual(empty.ratioDisplay, "—")
+        XCTAssertNil(empty.updatedAt)
+        XCTAssertFalse(empty.isApproximate)
+
+        let active = try XCTUnwrap(resolve(monitorLog(dayOf: today, work: 45, relax: 30)))
+        XCTAssertEqual(active.workMinutes, 45)
+        XCTAssertEqual(active.ratioDisplay, "1.5 : 1")
+        XCTAssertEqual(active.updatedAt, today)
+    }
+
+    func testWidgetIgnoresTheMonitorWhenItWouldBeWrong() throws {
+        let now = try noonToday()
+        let log = monitorLog(dayOf: now, work: 200, relax: 100)
+        func resolve(_ source: DataSourceProvenance, addsMonitor: Bool) -> WidgetLiveTotals? {
+            WidgetLiveTotalsResolver.resolve(
+                baseline: WidgetTotalsBaseline(
+                    dayKey: ScreenTimeMonitorBridge.dayKey(for: now),
+                    dataSourceRaw: source.rawValue,
+                    workSecondsWithoutMonitor: 600,
+                    relaxSecondsWithoutMonitor: 600,
+                    addsMonitorMinutes: addsMonitor
+                ),
+                snapshotUpdatedAt: now, monitorLog: log, adjustmentsByDayKey: [:], at: now
+            )
+        }
+
+        XCTAssertNil(resolve(.sampleData, addsMonitor: true))
+        XCTAssertNil(resolve(.manualOnly, addsMonitor: true))
+        // Multi-device totals already include this phone.
+        XCTAssertNil(resolve(.liveScreenTime, addsMonitor: false))
+        XCTAssertNotNil(resolve(.liveScreenTime, addsMonitor: true))
+    }
+
+    func testLastSevenDaysEndToday() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 2, hour: 12)))
+        let days = WidgetLiveTotalsResolver.lastSevenDays(endingAt: date, calendar: calendar)
+        XCTAssertEqual(days.count, 7)
+        XCTAssertEqual(days.first?.dayKey, "2026-12-27")
+        XCTAssertEqual(days.last?.dayKey, "2027-01-02")
+    }
+
 }

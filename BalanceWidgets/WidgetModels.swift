@@ -45,6 +45,9 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var isOverGoalWarning: Bool
     public var hourlySplits: [WidgetCompactBucket]
     public var sevenDaySplits: [WidgetCompactBucket]
+    public var baseline: WidgetTotalsBaseline?
+    /// Set when the widget is drawn, never stored: part of the time came from monitor steps.
+    public var isApproximate: Bool = false
 
     public init(
         version: Int = 1,
@@ -158,6 +161,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.isOverGoalWarning = (try? container.decode(Bool.self, forKey: .isOverGoalWarning)) ?? false
         self.hourlySplits = (try? container.decode([WidgetCompactBucket].self, forKey: .hourlySplits)) ?? []
         self.sevenDaySplits = (try? container.decode([WidgetCompactBucket].self, forKey: .sevenDaySplits)) ?? []
+        self.baseline = try? container.decode(WidgetTotalsBaseline.self, forKey: .baseline)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -177,6 +181,77 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         case isOverGoalWarning
         case hourlySplits
         case sevenDaySplits
+        case baseline
+    }
+
+    /// The snapshot to draw at `date`: the app's numbers plus any minutes the background
+    /// monitor recorded since, and a fresh start on a day the app has not been opened.
+    public func resolved(
+        at date: Date,
+        monitorLog: MonitorDailyLog?,
+        hostConfig: SharedHostConfigPayload,
+        calendar: Calendar = .current
+    ) -> WidgetSnapshot {
+        var copy = self
+        guard let baseline, let live = WidgetLiveTotalsResolver.resolve(
+            baseline: baseline,
+            snapshotUpdatedAt: lastUpdatedAt,
+            monitorLog: monitorLog,
+            adjustmentsByDayKey: hostConfig.adjustmentsByDayKey,
+            at: date,
+            calendar: calendar
+        ) else {
+            if let lastUpdatedAt, !calendar.isDate(lastUpdatedAt, inSameDayAs: date) {
+                copy.isStale = true
+            }
+            return copy
+        }
+
+        copy.workMinutes = live.workMinutes
+        copy.relaxMinutes = live.relaxMinutes
+        copy.ratioFormatted = live.ratioDisplay
+        copy.lastUpdatedAt = live.updatedAt
+        copy.isApproximate = live.isApproximate
+        copy.isStale = false
+
+        if live.isNewDay {
+            copy.unclassifiedMinutes = 0
+            copy.hourlySplits = []
+            let formatter = DateFormatter()
+            formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone
+            formatter.dateFormat = "EEE, MMM d"
+            copy.todayDateLabel = formatter.string(from: date)
+        }
+
+        // The app writes its first active goal into the snapshot, and the same list here.
+        if goalHeadline != nil, let goal = hostConfig.activeGoals.first {
+            copy.goalDetail = SharedGoalCopy.detail(
+                typeRaw: goal.typeRaw,
+                targetMinutes: goal.targetMinutes,
+                minRatio: goal.minRatio,
+                maxRatio: goal.maxRatio,
+                workMinutes: live.workMinutes,
+                relaxMinutes: live.relaxMinutes,
+                ratio: live.unroundedRatio
+            )
+            copy.isOverGoalWarning = goal.typeRaw == SharedGoalCopy.relaxCeilingType
+                && live.relaxMinutes > max(1, goal.targetMinutes)
+        }
+
+        if !sevenDaySplits.isEmpty {
+            let today = ScreenTimeMonitorBridge.dayKey(for: date, calendar: calendar)
+            copy.sevenDaySplits = WidgetLiveTotalsResolver.lastSevenDays(endingAt: date, calendar: calendar).map { day in
+                let saved = sevenDaySplits.first { $0.id == day.dayKey }
+                return WidgetCompactBucket(
+                    id: day.dayKey,
+                    label: day.label,
+                    workMinutes: day.dayKey == today ? live.workMinutes : saved?.workMinutes ?? 0,
+                    relaxMinutes: day.dayKey == today ? live.relaxMinutes : saved?.relaxMinutes ?? 0
+                )
+            }
+        }
+        return copy
     }
 }
 
@@ -195,8 +270,15 @@ public enum WidgetBridgeStore {
             .appendingPathComponent(snapshotFileName)
     }
 
-    /// Reads the snapshot the app writes. The app already merges every synced device and owns
-    /// the single ratio calculation, so the widget shows exactly the same numbers as the app.
+    /// The snapshots to draw at `dates`, each brought up to date from the background monitor.
+    public static func displaySnapshots(at dates: [Date]) -> [WidgetSnapshot] {
+        let snapshot = loadSnapshot()
+        let log = ScreenTimeMonitorBridge.loadLog()
+        let config = SharedHostConfigBridge.load()
+        return dates.map { snapshot.resolved(at: $0, monitorLog: log, hostConfig: config) }
+    }
+
+    /// Reads the snapshot as the app last wrote it.
     public static func loadSnapshot() -> WidgetSnapshot {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

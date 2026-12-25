@@ -500,32 +500,37 @@ public struct UsageAggregationEngine: Sendable {
             }
         }
 
+        let detail = SharedGoalCopy.detail(
+            typeRaw: goal.type.rawValue,
+            targetMinutes: goal.targetMinutes,
+            minRatio: goal.minRatio,
+            maxRatio: goal.maxRatio,
+            workMinutes: workMinutes,
+            relaxMinutes: relaxMinutes,
+            ratio: unroundedRatio
+        ) ?? ""
+
         switch goal.type {
         case .dailyWorkTarget:
             let target = max(1, goal.targetMinutes)
             let progress = min(1.5, Double(workMinutes) / Double(target))
             if workMinutes >= target {
-                let extra = workMinutes - target
-                let copy = extra > 0
-                    ? "You reached today’s work target with \(DurationFormatting.shortHoursMinutes(minutes: extra)) above your \(DurationFormatting.shortHoursMinutes(minutes: target)) goal."
-                    : "You reached today’s work target of \(DurationFormatting.shortHoursMinutes(minutes: target))."
                 return GoalEvaluationResult(
                     goal: goal,
                     status: .met,
                     progressFraction: min(1.0, progress),
                     headline: goal.type.title,
-                    detailCopy: copy,
+                    detailCopy: detail,
                     daysMetCount: evaluatedDays > 1 ? daysMet : nil,
                     totalEvaluatedDays: evaluatedDays > 1 ? evaluatedDays : nil
                 )
             } else {
-                let remaining = target - workMinutes
                 return GoalEvaluationResult(
                     goal: goal,
                     status: workMinutes == 0 ? .awaitingActivity : .inProgress,
                     progressFraction: max(0.0, progress),
                     headline: goal.type.title,
-                    detailCopy: "You have \(DurationFormatting.shortHoursMinutes(minutes: remaining)) left to reach today’s work target.",
+                    detailCopy: detail,
                     daysMetCount: evaluatedDays > 1 ? daysMet : nil,
                     totalEvaluatedDays: evaluatedDays > 1 ? evaluatedDays : nil
                 )
@@ -535,24 +540,22 @@ public struct UsageAggregationEngine: Sendable {
             let limit = max(1, goal.targetMinutes)
             let progress = Double(relaxMinutes) / Double(limit)
             if relaxMinutes > limit {
-                let over = relaxMinutes - limit
                 return GoalEvaluationResult(
                     goal: goal,
                     status: .exceededLimit,
                     progressFraction: 1.0,
                     headline: goal.type.title,
-                    detailCopy: "You are \(DurationFormatting.shortHoursMinutes(minutes: over)) over your relax limit today.",
+                    detailCopy: detail,
                     daysMetCount: evaluatedDays > 1 ? daysMet : nil,
                     totalEvaluatedDays: evaluatedDays > 1 ? evaluatedDays : nil
                 )
             } else {
-                let remaining = limit - relaxMinutes
                 return GoalEvaluationResult(
                     goal: goal,
                     status: relaxMinutes == 0 ? .awaitingActivity : .met,
                     progressFraction: max(0.0, min(1.0, progress)),
                     headline: goal.type.title,
-                    detailCopy: "You have \(DurationFormatting.shortHoursMinutes(minutes: remaining)) remaining under your \(DurationFormatting.shortHoursMinutes(minutes: limit)) relax ceiling.",
+                    detailCopy: detail,
                     daysMetCount: evaluatedDays > 1 ? daysMet : nil,
                     totalEvaluatedDays: evaluatedDays > 1 ? evaluatedDays : nil
                 )
@@ -567,7 +570,7 @@ public struct UsageAggregationEngine: Sendable {
                     status: .awaitingActivity,
                     progressFraction: 0.0,
                     headline: goal.type.title,
-                    detailCopy: "No relax time recorded yet, so a ratio is not available to compare against \(String(format: "%.1f : 1 – %.1f : 1", minR, maxR)).",
+                    detailCopy: detail,
                     daysMetCount: evaluatedDays > 1 ? daysMet : nil,
                     totalEvaluatedDays: evaluatedDays > 1 ? evaluatedDays : nil
                 )
@@ -579,7 +582,7 @@ public struct UsageAggregationEngine: Sendable {
                     status: .met,
                     progressFraction: 1.0,
                     headline: goal.type.title,
-                    detailCopy: String(format: "Current ratio (%.1f : 1) is within your %.1f : 1 to %.1f : 1 target range.", ratio, minR, maxR),
+                    detailCopy: detail,
                     daysMetCount: evaluatedDays > 1 ? daysMet : nil,
                     totalEvaluatedDays: evaluatedDays > 1 ? evaluatedDays : nil
                 )
@@ -590,7 +593,7 @@ public struct UsageAggregationEngine: Sendable {
                     status: .outsideRange,
                     progressFraction: progress,
                     headline: goal.type.title,
-                    detailCopy: String(format: "Current ratio (%.1f : 1) is below your %.1f : 1 minimum target.", ratio, minR),
+                    detailCopy: detail,
                     daysMetCount: evaluatedDays > 1 ? daysMet : nil,
                     totalEvaluatedDays: evaluatedDays > 1 ? evaluatedDays : nil
                 )
@@ -600,7 +603,7 @@ public struct UsageAggregationEngine: Sendable {
                     status: .outsideRange,
                     progressFraction: 1.0,
                     headline: goal.type.title,
-                    detailCopy: String(format: "Current ratio (%.1f : 1) is above your %.1f : 1 upper target.", ratio, maxR),
+                    detailCopy: detail,
                     daysMetCount: evaluatedDays > 1 ? daysMet : nil,
                     totalEvaluatedDays: evaluatedDays > 1 ? evaluatedDays : nil
                 )

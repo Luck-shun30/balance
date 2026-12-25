@@ -1562,9 +1562,37 @@ public enum WidgetBridgeStore {
             goalProgressFraction: primaryGoalEval?.progressFraction,
             isOverGoalWarning: primaryGoalEval?.status.isAlertState ?? false,
             hourlySplits: activeHours,
-            sevenDaySplits: last7
+            sevenDaySplits: last7,
+            baseline: widgetBaseline(for: today, now: now)
         )
         WidgetBridgeStore.saveSnapshot(snapshot)
+    }
+
+    /// Separates the monitor's share of today from everything else, so the widget can swap in
+    /// newer monitor minutes while the app is closed.
+    func widgetBaseline(for today: PeriodReportSummary, now: Date) -> WidgetTotalsBaseline {
+        let todayBuckets = activeBuckets.filter { activeCalendar.isDate($0.intervalStart, inSameDayAs: now) }
+        func seconds(_ tokenID: String) -> Int {
+            todayBuckets.filter { $0.appTokenID == tokenID }.reduce(0) { $0 + $1.sourceDurationSeconds }
+        }
+        // A reclassified or split monitor row no longer maps one to one onto Work and Relax.
+        let map = classificationMap
+        let hasPlainMonitorRoles = [("token.monitor.work", AppCategoryClass.work), ("token.monitor.relax", .relax)]
+            .allSatisfy { tokenID, role in
+                guard let item = map[tokenID] else { return true }
+                return item.classification == role && item.workSplitPercent == nil
+            }
+        let hasMultiDeviceTotals = todayBuckets.contains { $0.appTokenID.hasPrefix("token.multidevice.") }
+
+        return WidgetTotalsBaseline(
+            dayKey: ScreenTimeMonitorBridge.dayKey(for: now),
+            dataSourceRaw: preferences.activeDataSource.rawValue,
+            workSecondsWithoutMonitor: today.rawSourceWorkSeconds + today.manualWorkAdjustmentSeconds
+                - seconds("token.monitor.work"),
+            relaxSecondsWithoutMonitor: today.rawSourceRelaxSeconds + today.manualRelaxAdjustmentSeconds
+                - seconds("token.monitor.relax"),
+            addsMonitorMinutes: hasPlainMonitorRoles && !hasMultiDeviceTotals
+        )
     }
 
     // MARK: - Haptics

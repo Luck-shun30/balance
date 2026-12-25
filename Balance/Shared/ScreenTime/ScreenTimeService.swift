@@ -238,23 +238,21 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
             repeats: true
         )
 
-        let milestones = ScreenTimeSharedConstants.monitoringMilestonesMinutes
-
-        func buildEvents(prefix: String, selection: FamilyActivitySelection) -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
-            guard !selection.applicationTokens.isEmpty ||
-                  !selection.categoryTokens.isEmpty ||
-                  !selection.webDomainTokens.isEmpty else {
-                return [:]
-            }
+        func buildEvents(
+            prefix: String,
+            selection: FamilyActivitySelection,
+            milestones: [Int]
+        ) -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
             var built: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
             for mins in milestones {
                 let name = DeviceActivityEvent.Name("\(prefix)_\(mins)m")
+                let threshold = DateComponents(hour: mins / 60, minute: mins % 60)
                 if #available(iOS 17.4, *) {
                     built[name] = DeviceActivityEvent(
                         applications: selection.applicationTokens,
                         categories: selection.categoryTokens,
                         webDomains: selection.webDomainTokens,
-                        threshold: DateComponents(minute: mins),
+                        threshold: threshold,
                         includesPastActivity: true
                     )
                 } else {
@@ -262,39 +260,50 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
                         applications: selection.applicationTokens,
                         categories: selection.categoryTokens,
                         webDomains: selection.webDomainTokens,
-                        threshold: DateComponents(minute: mins)
+                        threshold: threshold
                     )
                 }
             }
             return built
         }
 
-        let workEvents = buildEvents(prefix: "work", selection: workSelection)
-        let relaxEvents = buildEvents(prefix: "relax", selection: relaxSelection)
+        center.stopMonitoring(ScreenTimeSharedConstants.allMonitoringActivityNames.map { DeviceActivityName($0) })
 
-        center.stopMonitoring([.dailyBalance, .dailyWorkBalance, .dailyRelaxBalance])
+        var startedSchedules = 0
+        var failures: [String] = []
 
-        do {
-            var startedSchedules = 0
-            if !workEvents.isEmpty {
-                try center.startMonitoring(.dailyWorkBalance, during: schedule, events: workEvents)
-                startedSchedules += 1
+        // Lower tiers start first, so a failure costs only the longest totals of the day.
+        for (tier, milestones) in ScreenTimeSharedConstants.monitoringMilestoneTiers.enumerated() {
+            for (prefix, base, selection) in [
+                ("work", ScreenTimeSharedConstants.workDailyActivityName, workSelection),
+                ("relax", ScreenTimeSharedConstants.relaxDailyActivityName, relaxSelection)
+            ] {
+                guard !selection.applicationTokens.isEmpty ||
+                      !selection.categoryTokens.isEmpty ||
+                      !selection.webDomainTokens.isEmpty else {
+                    continue
+                }
+                let name = DeviceActivityName(ScreenTimeSharedConstants.monitoringActivityName(base: base, tier: tier))
+                do {
+                    try center.startMonitoring(
+                        name,
+                        during: schedule,
+                        events: buildEvents(prefix: prefix, selection: selection, milestones: milestones)
+                    )
+                    startedSchedules += 1
+                } catch {
+                    failures.append(error.localizedDescription)
+                }
             }
-            if !relaxEvents.isEmpty {
-                try center.startMonitoring(.dailyRelaxBalance, during: schedule, events: relaxEvents)
-                startedSchedules += 1
-            }
+        }
 
-            if startedSchedules > 0 {
-                isMonitoringActive = true
-                lastDiagnosticMessage = "Screen Time threshold monitoring active (\(workEvents.count) work / \(relaxEvents.count) relax milestones)."
-            } else {
-                isMonitoringActive = false
-                lastDiagnosticMessage = "Select Work or Relax apps in Screen Time to start milestone tracking."
-            }
-        } catch {
-            isMonitoringActive = false
-            lastDiagnosticMessage = "Monitoring start failed: \(error.localizedDescription)"
+        isMonitoringActive = startedSchedules > 0
+        if let failure = failures.first {
+            lastDiagnosticMessage = "Monitoring start failed for \(failures.count) of \(failures.count + startedSchedules) schedules: \(failure)"
+        } else if startedSchedules > 0 {
+            lastDiagnosticMessage = "Screen Time threshold monitoring active (\(startedSchedules) schedules)."
+        } else {
+            lastDiagnosticMessage = "Select Work or Relax apps in Screen Time to start milestone tracking."
         }
         #endif
     }
@@ -364,12 +373,6 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
 }
 
 #if canImport(FamilyControls) && os(iOS)
-public extension DeviceActivityName {
-    static let dailyBalance = Self(ScreenTimeSharedConstants.legacyDailyActivityName)
-    static let dailyWorkBalance = Self(ScreenTimeSharedConstants.workDailyActivityName)
-    static let dailyRelaxBalance = Self(ScreenTimeSharedConstants.relaxDailyActivityName)
-}
-
 /// The native Screen Time report shows real usage, including apps that the monitor
 /// thresholds miss. Pass the launch argument `--local-ui` to fall back to the in-app
 /// screens if the report extension ever fails to start.

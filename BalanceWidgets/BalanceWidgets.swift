@@ -26,15 +26,31 @@ struct BalanceTimelineProvider: TimelineProvider {
         if context.isPreview {
             completion(BalanceWidgetEntry(date: Date(), snapshot: .sample))
         } else {
-            completion(BalanceWidgetEntry(date: Date(), snapshot: WidgetBridgeStore.loadSnapshot()))
+            completion(entries(at: [Date()])[0])
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<BalanceWidgetEntry>) -> Void) {
-        let entry = BalanceWidgetEntry(date: Date(), snapshot: WidgetBridgeStore.loadSnapshot())
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 15, to: Date()) ?? Date().addingTimeInterval(900)
-        let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
+        let now = Date()
+        var dates = [now]
+        // Clears yesterday's totals at midnight even if nothing wakes the widget.
+        if let midnight = Calendar.current.nextDate(
+            after: now,
+            matching: DateComponents(hour: 0, minute: 0, second: 0),
+            matchingPolicy: .nextTime
+        ) {
+            dates.append(midnight)
+        }
+        // The monitor extension asks for a reload at each milestone. This hourly reload is only
+        // a fallback, so it leaves most of WidgetKit's daily budget for those.
+        let timeline = Timeline(entries: entries(at: dates), policy: .after(now.addingTimeInterval(3600)))
         completion(timeline)
+    }
+
+    private func entries(at dates: [Date]) -> [BalanceWidgetEntry] {
+        zip(dates, WidgetBridgeStore.displaySnapshots(at: dates)).map {
+            BalanceWidgetEntry(date: $0, snapshot: $1)
+        }
     }
 }
 
@@ -105,8 +121,9 @@ struct SmallWidgetView: View {
                     .tracking(1.0)
                     .foregroundStyle(WidgetTheme.textSecondary)
                 Spacer()
-                if snapshot.showsStaleBadge {
-                    Text("STALE")
+                if snapshot.showsStaleBadge || snapshot.isApproximate {
+                    Text(snapshot.showsStaleBadge ? "STALE" : "APPROX")
+                        .accessibilityLabel(snapshot.showsStaleBadge ? "Stale" : "Approximate. Open Balance for the full report.")
                         .font(Font.custom("Inter-Bold", size: 8))
                         .foregroundStyle(WidgetTheme.relaxNeutral)
                         .padding(.horizontal, 4)
@@ -189,6 +206,14 @@ struct MediumWidgetView: View {
                     Label(DurationFormatting.shortHoursMinutes(minutes: snapshot.relaxMinutes), systemImage: "cup.and.saucer.fill")
                         .font(Font.custom("Inter-SemiBold", size: 10).monospacedDigit())
                         .foregroundStyle(WidgetTheme.relaxNeutral)
+                }
+
+                if snapshot.isApproximate {
+                    Text("Approximate. Full report in app.")
+                        .font(Font.custom("Inter-Medium", size: 9))
+                        .foregroundStyle(WidgetTheme.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
 
                 if let goal = snapshot.goalDetail {
@@ -337,6 +362,13 @@ struct LargeWidgetView: View {
             }
 
             Spacer(minLength: 0)
+
+            if snapshot.isApproximate {
+                Text("Approximate: iOS sends Screen Time here in steps. Open Balance for the full report.")
+                    .font(.system(size: 10, weight: .regular))
+                    .foregroundStyle(WidgetTheme.textSecondary)
+                    .lineLimit(2)
+            }
 
             // Clean Footer
             HStack {
