@@ -44,7 +44,7 @@ public struct PersistedAppStatePayload: Codable, Sendable {
 }
 
 public enum WidgetBridgeStore {
-    public static let appGroupIdentifier = "group.com.projectstreak.balance.dev"
+    public static let appGroupIdentifier = "group.com.projectstreak.balance"
     public static let snapshotKey = "com.projectstreak.workrelaxratio.widgetSnapshot.v1"
     public static let snapshotFileName = "widget_snapshot.json"
 

@@ -1007,7 +1007,7 @@ public struct HostAppNativeRoleSheet: View {
 }
 
 /// Hosts Apple's ExtensionKit `DeviceActivityReport` spanning full screen on physical devices
-/// with a 7-day `.hourly` + `users: .all, devices: .all` window so MacBook Air + iPhone + iPad Ratio,
+/// with a 7-day `.hourly` + current-user, `devices: .all` window so MacBook Air + iPhone + iPad Ratio,
 /// 24-Hour Activity Rhythm, day stepping, and Live Screen Time Report render in one unified `ScrollView`.
 public struct EmbeddableScreenTimeReportView: View {
     @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
@@ -1041,7 +1041,6 @@ public struct EmbeddableScreenTimeReportView: View {
                 : (cal.date(byAdding: .day, value: -6, to: dayStart) ?? dayStart)
             let filter = DeviceActivityFilter(
                 segment: .hourly(during: DateInterval(start: weekStart, end: dayEnd)),
-                users: .all,
                 devices: .all
             )
 
@@ -1114,9 +1113,9 @@ public struct EmbeddableTrendsDistributionReportView: View {
             : (cal.date(byAdding: .day, value: -(dayCount - 1), to: endStart) ?? endStart)
         let interval = DateInterval(start: windowStart, end: normEnd)
         if isHourly {
-            return DeviceActivityFilter(segment: .hourly(during: interval), users: .all, devices: .all)
+            return DeviceActivityFilter(segment: .hourly(during: interval), devices: .all)
         }
-        return DeviceActivityFilter(segment: .daily(during: interval), users: .all, devices: .all)
+        return DeviceActivityFilter(segment: .daily(during: interval), devices: .all)
     }
 
     public var body: some View {
