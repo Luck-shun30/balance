@@ -36,27 +36,22 @@ struct BalanceApp: App {
                     Task { @MainActor in
                         await Task.yield()
                         store.applySharedWorkSplits()
+                        screenTimeService.syncCurrentStatus(into: store)
+                        screenTimeService.startObservingSystemStatus(into: store)
                         if !args.contains("--simulate-multidevice") {
-                            screenTimeService.syncCurrentStatus(into: store)
                             if screenTimeService.totalSelectedSystemTokensCount > 0 {
                                 screenTimeService.saveSelectionsAndSyncTokens(into: store)
                             }
                             screenTimeService.syncMonitorEvents(into: store)
                         }
                         store.syncWidgetSnapshot()
-
-                        if store.preferences.hasCompletedOnboarding &&
-                            store.permissionState == .notDetermined &&
-                            !args.contains("--authorize-screen-time") {
-                            await screenTimeService.requestIndividualAuthorization(store: store)
-                        }
                     }
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
                         store.applySharedWorkSplits()
+                        screenTimeService.syncCurrentStatus(into: store)
                         if !ProcessInfo.processInfo.arguments.contains("--simulate-multidevice") {
-                            screenTimeService.syncCurrentStatus(into: store)
                             screenTimeService.syncMonitorEvents(into: store)
                         }
                         store.syncWidgetSnapshot()

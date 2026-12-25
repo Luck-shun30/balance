@@ -39,8 +39,6 @@ public struct OnboardingFlowView: View {
 
     // Interactive widget preview size in Step 7
     @State private var selectedWidgetSize: WidgetPreviewSheet.WidgetSize = .small
-    @State private var isRequestingScreenTimeOnboarding: Bool = false
-    @State private var showScreenTimeAlert: Bool = false
 
     public init() {}
 
@@ -121,7 +119,7 @@ public struct OnboardingFlowView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .animation(.spring(response: 0.35, dampingFraction: 0.84), value: step)
 
-                // Bottom Action Button (Steps 2-5)
+                // Bottom Action Button (every step after the splash)
                 if step > 1 {
                     bottomControls
                         .padding(.horizontal, BrandTheme.screenGutter)
@@ -132,22 +130,6 @@ public struct OnboardingFlowView: View {
         .onDisappear {
             timer?.invalidate()
             timer = nil
-        }
-        .alert("“Balance” Would Like to Access Screen Time", isPresented: $showScreenTimeAlert) {
-            Button("Allow") {
-                HapticManager.success()
-                isRequestingScreenTimeOnboarding = true
-                Task {
-                    await screenTimeService.requestIndividualAuthorization(store: store)
-                    isRequestingScreenTimeOnboarding = false
-                }
-            }
-            Button("Don't Allow", role: .cancel) {
-                HapticManager.warning()
-                screenTimeService.recordExplicitDenial(into: store)
-            }
-        } message: {
-            Text("Balance uses Screen Time to monitor your classified app activity and calculate your live daily ratio entirely on-device.")
         }
     }
 
@@ -497,159 +479,113 @@ public struct OnboardingFlowView: View {
         .padding(.horizontal, BrandTheme.screenGutter)
     }
 
-    // MARK: - Step 3: Screen Time Request (Unlocks FamilyActivityPicker)
-    private var step3ScreenTimeRequest: some View {
-        let isSystemApproved = screenTimeService.systemAuthorizationApproved
-        let isLocalFallback = !isSystemApproved && store.permissionState == .authorized
-        let isAuth = isSystemApproved || isLocalFallback
-        let isDenied = store.permissionState == .denied
-        let statusColor = isSystemApproved ? BrandTheme.workGreen : (isLocalFallback ? BrandTheme.accentBlue : (isDenied ? BrandTheme.alertRed : BrandTheme.accentBlue))
-        let statusText = isSystemApproved ? "APPROVED BY IOS" : (isLocalFallback ? "LOCAL PICKER READY" : (isDenied ? "DENIED" : "NOT DETERMINED"))
+    // MARK: - Step 3: Screen Time Explanation (leads to the iOS prompt)
 
-        return VStack(spacing: 16) {
-            // Header & Status
-            VStack(spacing: 8) {
-                Text("Enable Screen Time")
+    /// Explains the request before iOS asks, then shows the real outcome. Until iOS has asked, the
+    /// only action is the bottom Continue button, which opens the system prompt.
+    private var step3ScreenTimeRequest: some View {
+        let state = store.permissionState
+        let isAuthorized = state == .authorized
+        let hasFailed = !isAuthorized && state != .notDetermined
+        let statusColor = isAuthorized ? BrandTheme.workGreen : (hasFailed ? BrandTheme.alertRed : BrandTheme.accentBlue)
+
+        return ScrollView(showsIndicators: false) {
+            VStack(spacing: 20) {
+                Text(isAuthorized ? "Screen Time Connected" : (hasFailed ? state.displayTitle : "Connect Screen Time"))
                     .font(BrandTheme.displayFont(size: 26, weight: .bold))
                     .foregroundStyle(BrandTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 10)
 
-                HStack(spacing: 6) {
-                    Text(statusText)
-                        .font(BrandTheme.telemetryFont(size: 11, weight: .bold))
-                        .tracking(1.0)
-                        .foregroundStyle(statusColor)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(BrandTheme.surfaceGraphite))
-                .overlay(
-                    Capsule().strokeBorder(statusColor.opacity(0.4), lineWidth: 0.8)
-                )
-            }
-            .padding(.top, 10)
-
-            Spacer(minLength: 0)
-
-            // Center Luminous Shield Card
-            ZStack {
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                statusColor.opacity(0.3),
-                                Color.clear
-                            ],
-                            center: .center,
-                            startRadius: 16,
-                            endRadius: 85
-                        )
-                    )
-                    .frame(width: 160, height: 160)
-
-                Circle()
-                    .fill(.ultraThinMaterial)
-                    .frame(width: 110, height: 110)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(statusColor.opacity(0.5), lineWidth: 1.5)
-                    )
-
-                Image(systemName: isAuth ? "checkmark.shield.fill" : (isDenied ? "xmark.shield.fill" : "hourglass"))
+                Image(systemName: isAuthorized ? "checkmark.shield.fill" : (hasFailed ? "xmark.shield.fill" : "hourglass"))
                     .font(.system(size: 44, weight: .semibold))
                     .foregroundStyle(statusColor)
-                    .animation(.spring(response: 0.35, dampingFraction: 0.75), value: store.permissionState)
-            }
+                    .frame(width: 110, height: 110)
+                    .background(Circle().fill(statusColor.opacity(0.12)))
+                    .overlay(Circle().strokeBorder(statusColor.opacity(0.5), lineWidth: 1.5))
+                    .accessibilityHidden(true)
 
-            // Key Guarantees Card
-            VStack(spacing: 12) {
-                onboardingGuaranteeRow(
-                    icon: "lock.shield.fill",
-                    title: "Privacy-Preserving Tokens",
-                    subtitle: "Apple hides raw browsing logs using encrypted tokens rendered on-device."
+                Text(
+                    isAuthorized
+                        ? "Next, choose the apps that count as Work and Relax."
+                        : screenTimeService.accessMessage(for: state)
                 )
+                .font(BrandTheme.captionFont(size: 15, weight: .regular))
+                .foregroundStyle(BrandTheme.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
 
-                Divider().overlay(BrandTheme.divider)
-
-                onboardingGuaranteeRow(
-                    icon: "apps.iphone",
-                    title: "Choose Your Real Apps",
-                    subtitle: "Unlock Apple’s app selector on the next steps to pick Work and Relax apps."
-                )
-
-                Divider().overlay(BrandTheme.divider)
-
-                onboardingGuaranteeRow(
-                    icon: "chart.bar.fill",
-                    title: "Threshold Ratio Tracking",
-                    subtitle: "Monitors selected activity milestones to compute your daily Work to Relax balance."
-                )
-            }
-            .padding(16)
-            .background(BrandTheme.surfaceGraphite)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(BrandTheme.cardBorder, lineWidth: 0.8)
-            )
-
-            Spacer(minLength: 0)
-
-            // Action Card
-            if !isAuth {
-                Button {
-                    HapticManager.mediumImpact()
-                    showScreenTimeAlert = true
-                } label: {
-                    HStack(spacing: 10) {
-                        if isRequestingScreenTimeOnboarding {
-                            ProgressView()
-                                .tint(Color.white)
-                        } else {
-                            Image(systemName: "lock.open.fill")
-                                .font(.system(size: 15, weight: .bold))
-                        }
-
-                        Text(isDenied ? "REQUEST SCREEN TIME AGAIN" : "AUTHORIZE SCREEN TIME ACCESS")
+                if hasFailed {
+                    Button {
+                        HapticManager.mediumImpact()
+                        requestScreenTime()
+                    } label: {
+                        Text("TRY AGAIN")
                             .font(BrandTheme.displayFont(size: 14, weight: .bold))
                             .tracking(0.5)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .foregroundStyle(BrandTheme.accentBlue)
+                            .overlay(Capsule().strokeBorder(BrandTheme.accentBlue, lineWidth: 1.5))
+                            .contentShape(Capsule())
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .foregroundStyle(Color.white)
-                    .background(Capsule().fill(isDenied ? BrandTheme.alertRed : BrandTheme.accentBlue))
+                    .buttonStyle(PressStyle())
+                    .disabled(screenTimeService.isRequestingAuthorization)
                 }
-                .buttonStyle(PressStyle())
-                .disabled(isRequestingScreenTimeOnboarding)
-            } else {
-                VStack(spacing: 4) {
-                    HStack(spacing: 8) {
-                        Image(systemName: isSystemApproved ? "checkmark.circle.fill" : "info.circle.fill")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(statusColor)
 
-                        Text(isSystemApproved ? "SCREEN TIME APPROVED BY IOS" : "LOCAL TRACKING READY (PERSONAL TEAM)")
-                            .font(BrandTheme.displayFont(size: 13, weight: .bold))
-                            .foregroundStyle(statusColor)
-                    }
+                VStack(spacing: 12) {
+                    onboardingGuaranteeRow(
+                        icon: "lock.shield.fill",
+                        title: "Stays on this device",
+                        subtitle: "Moiety adds up your time on your device and does not send it anywhere."
+                    )
 
-                    if isLocalFallback {
-                        Text("Family Controls entitlement is not provisioned on this signing profile. Local labeling & manual session tracking active.")
-                            .font(BrandTheme.captionFont(size: 11, weight: .regular))
-                            .foregroundStyle(BrandTheme.textSecondary)
-                            .multilineTextAlignment(.center)
-                    }
+                    Divider().overlay(BrandTheme.divider)
+
+                    onboardingGuaranteeRow(
+                        icon: "apps.iphone",
+                        title: "You choose the apps",
+                        subtitle: "You pick which apps and websites count as Work or Relax."
+                    )
+
+                    Divider().overlay(BrandTheme.divider)
+
+                    onboardingGuaranteeRow(
+                        icon: "square.and.pencil",
+                        title: "Access is optional",
+                        subtitle: "Without it, you can still log your time by hand."
+                    )
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .padding(.horizontal, 12)
-                .background(statusColor.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(16)
+                .background(BrandTheme.surfaceGraphite)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(statusColor.opacity(0.4), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(BrandTheme.cardBorder, lineWidth: 0.8)
                 )
             }
+            .padding(.horizontal, BrandTheme.screenGutter)
         }
-        .padding(.horizontal, BrandTheme.screenGutter)
+    }
+
+    /// Opens the iOS prompt, and moves on only if access was granted.
+    private func requestScreenTime() {
+        Task {
+            await screenTimeService.requestIndividualAuthorization(store: store)
+            if store.permissionState == .authorized {
+                HapticManager.success()
+                advance()
+            } else {
+                HapticManager.warning()
+            }
+        }
+    }
+
+    private func advance() {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            // Apple's app picker needs access, so skip its two steps without it.
+            step = step == 3 && store.permissionState != .authorized ? 6 : step + 1
+        }
     }
 
     // MARK: - Step 4: Pick Real Work Apps & Websites (Opal / One Sec / ScreenZen Pattern)
@@ -1103,10 +1039,10 @@ public struct OnboardingFlowView: View {
     private var bottomControls: some View {
         Button {
             HapticManager.mediumImpact()
-            if step < totalSteps {
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                    step += 1
-                }
+            if step == 3 && store.permissionState == .notDetermined {
+                requestScreenTime()
+            } else if step < totalSteps {
+                advance()
             } else {
                 HapticManager.success()
                 let now = Date()
@@ -1147,16 +1083,20 @@ public struct OnboardingFlowView: View {
                     updatedAt: now
                 ), now: now)
 
-                // 2. Sync real Screen Time selections and start daily DeviceActivity monitoring
-                store.preferences.activeDataSource = .liveScreenTime
-                screenTimeService.saveSelectionsAndSyncTokens(into: store, now: now)
-                screenTimeService.startDailyMonitoring()
+                // 2. Use live data only with real access; otherwise start with the manual log
+                if store.permissionState == .authorized {
+                    store.preferences.activeDataSource = .liveScreenTime
+                    screenTimeService.saveSelectionsAndSyncTokens(into: store, now: now)
+                    screenTimeService.startDailyMonitoring()
+                } else {
+                    store.preferences.activeDataSource = .manualOnly
+                }
 
                 // 3. Enter Dashboard
-                store.completeOnboarding(withDataSource: .liveScreenTime, now: now)
+                store.completeOnboarding(now: now)
             }
         } label: {
-            Text(step == totalSteps ? "ENTER DASHBOARD" : "CONTINUE")
+            Text(bottomButtonTitle)
                 .font(BrandTheme.displayFont(size: 15, weight: .bold))
                 .tracking(0.5)
                 .frame(maxWidth: .infinity)
@@ -1165,5 +1105,12 @@ public struct OnboardingFlowView: View {
                 .background(Capsule().fill(BrandTheme.accentBlue))
         }
         .buttonStyle(PressStyle(scaleAmount: 0.96))
+        .disabled(screenTimeService.isRequestingAuthorization)
+    }
+
+    private var bottomButtonTitle: String {
+        if step == totalSteps { return "ENTER DASHBOARD" }
+        let continuesWithoutAccess = step == 3 && store.permissionState != .authorized && store.permissionState != .notDetermined
+        return continuesWithoutAccess ? "CONTINUE WITHOUT SCREEN TIME" : "CONTINUE"
     }
 }

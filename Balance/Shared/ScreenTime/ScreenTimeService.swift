@@ -17,6 +17,7 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
     @Published public var isRequestingAuthorization: Bool = false
     @Published public var isMonitoringActive: Bool = false
     @Published public var systemAuthorizationApproved: Bool = false
+    @Published public private(set) var lastRequestFailure: ScreenTimeRequestFailure?
     @Published public var lastDiagnosticMessage: String?
 
     #if canImport(FamilyControls) && os(iOS)
@@ -32,83 +33,116 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
     private static var relaxSelectionKey: String { ScreenTimeSharedConstants.relaxSelectionKey }
     private static var excludedSelectionKey: String { ScreenTimeSharedConstants.excludedSelectionKey }
 
-    public init() {
-        #if canImport(FamilyControls) && os(iOS)
-        self.systemAuthorizationApproved = (AuthorizationCenter.shared.authorizationStatus == .approved)
-        #endif
+    private let authorizer: any ScreenTimeAuthorizing
+    private var statusObservation: AnyCancellable?
+
+    /// Launch arguments that simulate access for UI checks; the iOS status must not overwrite them.
+    private static var usesSimulatedAccess: Bool {
+        let args = ProcessInfo.processInfo.arguments
+        return args.contains("--simulate-multidevice") || args.contains("--authorize-screen-time")
+    }
+
+    public init(authorizer: (any ScreenTimeAuthorizing)? = nil) {
+        let authorizer = authorizer ?? SystemScreenTimeAuthorizer()
+        self.authorizer = authorizer
+        self.systemAuthorizationApproved = (authorizer.currentStatus == .approved)
         loadSavedSelections()
+    }
+
+    /// Keeps the store in step with iOS, which can report the real status only after launch.
+    public func startObservingSystemStatus(into store: AppDataStore) {
+        guard statusObservation == nil else { return }
+        statusObservation = authorizer.statusChanges.sink { [weak self, weak store] in
+            MainActor.assumeIsolated {
+                guard let self, let store else { return }
+                self.syncCurrentStatus(into: store)
+            }
+        }
+    }
+
+    /// Combines what iOS reports now with the last outcome saved by the app.
+    /// Only iOS can make the state `.authorized`; a saved value never can.
+    static func reconciledState(
+        system: ScreenTimeSystemStatus,
+        saved: ScreenTimePermissionState
+    ) -> ScreenTimePermissionState {
+        switch system {
+        case .approved:
+            return .authorized
+        case .denied:
+            // Keep a more specific reason from the last request.
+            return saved == .restricted || saved == .simulatorOrEntitlementUnavailable ? saved : .denied
+        case .notDetermined:
+            // iOS can report "not determined" even after a refusal, so keep a saved refusal or failure.
+            return saved == .authorized ? .notDetermined : saved
+        }
     }
 
     public func syncCurrentStatus(into store: AppDataStore) {
-        #if canImport(FamilyControls) && os(iOS)
-        let status = AuthorizationCenter.shared.authorizationStatus
-        self.systemAuthorizationApproved = (status == .approved)
-        switch status {
-        case .approved:
-            store.permissionState = .authorized
-        case .denied:
-            #if !targetEnvironment(simulator)
-            if store.permissionState != .authorized {
-                store.permissionState = .denied
-            }
-            #endif
-        case .notDetermined:
-            if store.permissionState != .authorized && store.permissionState != .denied {
-                store.permissionState = .notDetermined
-            }
-        default:
-            break
+        guard !Self.usesSimulatedAccess else { return }
+        let status = authorizer.currentStatus
+        systemAuthorizationApproved = (status == .approved)
+        if status == .approved {
+            applyApproval(into: store)
+        } else {
+            store.permissionState = Self.reconciledState(system: status, saved: store.permissionState)
         }
-        #endif
         loadSavedSelections()
         store.persistAndSync()
     }
 
-    public func recordExplicitDenial(into store: AppDataStore) {
-        systemAuthorizationApproved = false
-        store.permissionState = .denied
-        lastDiagnosticMessage = "Screen Time access denied by user."
-        store.persistAndSync()
-    }
-
+    /// Asks iOS for access. The system prompt is the only place a person allows or declines.
     public func requestIndividualAuthorization(store: AppDataStore) async {
+        guard !isRequestingAuthorization else { return }
         isRequestingAuthorization = true
         defer { isRequestingAuthorization = false }
 
-        #if canImport(FamilyControls) && os(iOS)
         do {
-            try await AuthorizationCenter.shared.requestAuthorization(for: .individual)
-            let status = AuthorizationCenter.shared.authorizationStatus
-            self.systemAuthorizationApproved = (status == .approved)
-            switch status {
+            try await authorizer.requestAuthorization()
+            switch authorizer.currentStatus {
             case .approved:
-                store.permissionState = .authorized
+                systemAuthorizationApproved = true
+                applyApproval(into: store)
                 store.preferences.activeDataSource = .liveScreenTime
-                startDailyMonitoring()
-                lastDiagnosticMessage = "Screen Time approved by iOS."
             case .denied:
-                store.permissionState = .denied
-                lastDiagnosticMessage = "Screen Time access denied."
-            default:
-                store.permissionState = .authorized
-                store.preferences.activeDataSource = .liveScreenTime
-                lastDiagnosticMessage = "Local selection mode active."
+                recordFailure(.declined, into: store)
+            case .notDetermined:
+                recordFailure(.notConfirmed, into: store)
             }
         } catch {
-            // Missing com.apple.developer.family-controls entitlement (Personal Team) or Simulator:
-            // Do NOT pretend Apple approved system token decryption; keep systemAuthorizationApproved = false
-            self.systemAuthorizationApproved = false
-            store.permissionState = .authorized
-            store.preferences.activeDataSource = .liveScreenTime
-            lastDiagnosticMessage = "Family Controls entitlement unavailable (\(error.localizedDescription)). Using readable local app labels."
+            recordFailure((error as? ScreenTimeRequestFailure) ?? .unavailable, into: store)
         }
         store.persistAndSync()
-        #else
+    }
+
+    /// The most specific explanation available for a state without access.
+    public func accessMessage(for state: ScreenTimePermissionState) -> String {
+        if let failure = lastRequestFailure, failure.permissionState == state {
+            return failure.userMessage
+        }
+        return state.userGuidance
+    }
+
+    private func applyApproval(into store: AppDataStore) {
+        lastRequestFailure = nil
+        let previous = store.permissionState
+        guard previous != .authorized else { return }
         store.permissionState = .authorized
-        store.preferences.activeDataSource = .liveScreenTime
-        store.populateLiveScreenTimeBuckets()
-        store.persistAndSync()
-        #endif
+        // Without access, onboarding falls back to the manual log, so new access brings live data
+        // back. Coming from "not determined" is not new: iOS can report that briefly at launch,
+        // and the person may have picked the manual log themselves.
+        if previous != .notDetermined && store.preferences.activeDataSource == .manualOnly {
+            store.preferences.activeDataSource = .liveScreenTime
+        }
+        if totalSelectedSystemTokensCount > 0 {
+            startDailyMonitoring()
+        }
+    }
+
+    private func recordFailure(_ failure: ScreenTimeRequestFailure, into store: AppDataStore) {
+        systemAuthorizationApproved = false
+        lastRequestFailure = failure
+        store.permissionState = failure.permissionState
     }
 
     #if canImport(FamilyControls) && os(iOS)

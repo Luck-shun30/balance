@@ -106,6 +106,8 @@ public struct TrendsAnalyticsScreen: View {
     private func localTrendsScrollBody(report: PeriodReportSummary) -> some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
+                ScreenTimeAccessNotice(onOpenPermissionsInfo: onOpenPermissionsInfo)
+
                 rangeSelectorPill
 
                 consolidatedPeriodCard(report: report)

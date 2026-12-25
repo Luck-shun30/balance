@@ -87,26 +87,37 @@ public enum ScreenTimePermissionState: String, Codable, CaseIterable, Sendable {
 
     public var displayTitle: String {
         switch self {
-        case .notDetermined: return "Not Requested"
+        case .notDetermined: return "Screen Time Not Set Up"
         case .authorized: return "Authorized"
-        case .denied: return "Access Denied"
-        case .restricted: return "Restricted by System"
-        case .simulatorOrEntitlementUnavailable: return "Unavailable in Current Environment"
+        case .denied: return "Screen Time Access Denied"
+        case .restricted: return "Screen Time Restricted"
+        case .simulatorOrEntitlementUnavailable: return "Screen Time Not Connected"
+        }
+    }
+
+    /// One or two words for status pills and settings rows.
+    public var shortLabel: String {
+        switch self {
+        case .notDetermined: return "Not Set Up"
+        case .authorized: return "Allowed"
+        case .denied: return "Denied"
+        case .restricted: return "Restricted"
+        case .simulatorOrEntitlementUnavailable: return "Not Connected"
         }
     }
 
     public var userGuidance: String {
         switch self {
         case .notDetermined:
-            return "Screen Time access has not been requested yet. You can grant access to summarize app usage automatically or continue with manual entries."
+            return "Moiety uses Screen Time to add up your Work and Relax time. iOS will ask whether to give Moiety access."
         case .authorized:
             return "Screen Time access is active for this device. iOS delivers updated activity snapshots periodically."
         case .denied:
-            return "Screen Time access was declined. You can re-enable it in iOS Settings > Screen Time, or log entries manually."
+            return "Moiety cannot read Screen Time because access was declined. Try again to see the iOS prompt, or log time by hand."
         case .restricted:
             return "Screen Time authorization is restricted on this device by system or parental settings."
         case .simulatorOrEntitlementUnavailable:
-            return "Connect Screen Time on your device to automatically summarize your daily ratio."
+            return "iOS could not turn on Screen Time access for Moiety. Try again, or log time by hand."
         }
     }
 }
@@ -620,7 +631,7 @@ public enum RefreshFailureCategory: String, Codable, Sendable {
         case .storageReadError:
             return "Could not read the latest activity snapshot. Your previous summary is preserved."
         case .simulatorUnsupported:
-            return "Live Screen Time daemon is unavailable in iOS Simulator. Showing local or sample data."
+            return "Screen Time is not connected. Showing your saved activity and manual entries."
         }
     }
 }
