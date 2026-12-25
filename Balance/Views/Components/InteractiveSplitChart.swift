@@ -142,16 +142,16 @@ public struct InteractiveSplitChart: View {
 
                 HStack(spacing: 6) {
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(BrandTheme.relaxNeutral)
+                        .fill(BrandTheme.alertRed)
                         .overlay(
                             RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .strokeBorder(BrandTheme.textPrimary.opacity(0.5), lineWidth: 1)
+                                .strokeBorder(BrandTheme.textPrimary.opacity(0.35), lineWidth: 1)
                         )
                         .frame(width: 12, height: 12)
                     Image(systemName: "cup.and.saucer.fill")
                         .font(.caption2)
-                        .foregroundStyle(BrandTheme.relaxNeutral)
-                    Text("Relax (Outlined/Dashed)")
+                        .foregroundStyle(BrandTheme.alertRed)
+                    Text("Relax")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(BrandTheme.textSecondary)
                 }
@@ -172,7 +172,7 @@ public struct InteractiveSplitChart: View {
                                 .foregroundStyle(BrandTheme.workGreen)
                             Label("Relax: \(DurationFormatting.shortHoursMinutes(minutes: selected.relaxMinutes))", systemImage: "cup.and.saucer.fill")
                                 .font(.caption2.monospacedDigit().weight(.semibold))
-                                .foregroundStyle(BrandTheme.relaxNeutral)
+                                .foregroundStyle(BrandTheme.alertRed)
                             Text("Ratio \(selected.ratioFormatted)")
                                 .font(.caption2.monospacedDigit().weight(.bold))
                                 .foregroundStyle(BrandTheme.textPrimary)
@@ -225,7 +225,7 @@ public struct InteractiveSplitChart: View {
                         x: .value("Period", pt.id),
                         y: .value("Minutes", pt.relaxMinutes)
                     )
-                    .foregroundStyle(BrandTheme.relaxNeutral)
+                    .foregroundStyle(BrandTheme.alertRed)
                     .opacity(selectedPointID == nil || selectedPointID == pt.id ? 1.0 : 0.45)
 
                 case .pairedBars:
@@ -241,7 +241,7 @@ public struct InteractiveSplitChart: View {
                         x: .value("Period", pt.id),
                         y: .value("Minutes", pt.relaxMinutes)
                     )
-                    .foregroundStyle(BrandTheme.relaxNeutral)
+                    .foregroundStyle(BrandTheme.alertRed)
                     .position(by: .value("Series", "Relax"))
                     .opacity(selectedPointID == nil || selectedPointID == pt.id ? 1.0 : 0.45)
 
@@ -266,7 +266,7 @@ public struct InteractiveSplitChart: View {
                         y: .value("Relax", pt.relaxMinutes),
                         series: .value("Series", "Relax")
                     )
-                    .foregroundStyle(BrandTheme.relaxNeutral)
+                    .foregroundStyle(BrandTheme.alertRed)
                     .lineStyle(StrokeStyle(lineWidth: 2.0, dash: [5, 3]))
                     .symbol(.square)
 
@@ -274,7 +274,7 @@ public struct InteractiveSplitChart: View {
                         x: .value("Period", pt.id),
                         y: .value("Relax", pt.relaxMinutes)
                     )
-                    .foregroundStyle(BrandTheme.relaxNeutral)
+                    .foregroundStyle(BrandTheme.alertRed)
                 }
             }
         }
@@ -347,7 +347,7 @@ public struct InteractiveSplitChart: View {
                     .frame(width: 66, alignment: .trailing)
                 Text("Relax")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(BrandTheme.relaxNeutral)
+                    .foregroundStyle(BrandTheme.alertRed)
                     .frame(width: 66, alignment: .trailing)
                 Text("Ratio")
                     .font(.caption.weight(.bold))
@@ -380,7 +380,7 @@ public struct InteractiveSplitChart: View {
 
                     Text(DurationFormatting.shortHoursMinutes(minutes: pt.relaxMinutes))
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(BrandTheme.relaxNeutral)
+                        .foregroundStyle(BrandTheme.alertRed)
                         .frame(width: 66, alignment: .trailing)
 
                     Text(pt.ratioFormatted)

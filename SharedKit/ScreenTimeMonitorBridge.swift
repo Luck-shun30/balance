@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 // MARK: - Shared App Group Constants & Monitor Data Bridge
 
@@ -10,10 +11,25 @@ public enum ScreenTimeSharedConstants {
     public static let excludedSelectionKey = "com.projectstreak.workrelaxratio.familySelection.excluded.v2"
 
     public static let monitorLogFileName = "monitor_daily_log_v1.json"
+    public static let monitorLogDefaultsKey = "com.projectstreak.workrelaxratio.monitorDailyLog.v1"
+    public static let widgetReloadThrottleFileName = "widget_reload_throttle_v1.json"
+    public static let widgetReloadThrottleDefaultsKey = "com.projectstreak.workrelaxratio.widgetReloadThrottle.v1"
+    public static let monitorDiagnosticsFileName = "monitor_schedule_diagnostics_v1.json"
+    public static let monitorDiagnosticsDefaultsKey = "com.projectstreak.workrelaxratio.monitorDiagnostics.v1"
 
     public static let legacyDailyActivityName = "com.projectstreak.balance.dailyBalance"
     public static let workDailyActivityName = "com.projectstreak.balance.dailyWorkBalance"
     public static let relaxDailyActivityName = "com.projectstreak.balance.dailyRelaxBalance"
+    public static let workDailyActivityNames: [String] = [
+        workDailyActivityName,
+        "com.projectstreak.balance.dailyWorkBalance.t2",
+        "com.projectstreak.balance.dailyWorkBalance.t3"
+    ]
+    public static let relaxDailyActivityNames: [String] = [
+        relaxDailyActivityName,
+        "com.projectstreak.balance.dailyRelaxBalance.t2",
+        "com.projectstreak.balance.dailyRelaxBalance.t3"
+    ]
     public static let reportContextName = "com.projectstreak.workrelaxratio.dailyOverview"
     /// Same reports, used where no floating tab bar covers the sheet's bottom
     /// edge. They tell the extension to drop the empty strip it keeps clear.
@@ -31,12 +47,18 @@ public enum ScreenTimeSharedConstants {
     public static let multiDeviceSnapshotsDefaultsKey = "com.projectstreak.workrelaxratio.multiDeviceSnapshots.v1"
     public static let hostConfigDefaultsKey = "com.projectstreak.workrelaxratio.hostConfig.v1"
 
-    /// Up to 20 events per activity (Apple's DeviceActivityCenter per-schedule cap).
-    /// High-density 1-10m early milestones ensure physical device testing reflects activity immediately.
-    public static let monitoringMilestonesMinutes: [Int] = [
-        1, 2, 3, 5, 8, 10, 15, 20, 25, 30,
-        45, 60, 75, 90, 120, 150, 180, 240, 300, 360
+    /// Split across 3 schedules per side so each schedule stays within Apple's
+    /// 20-event DeviceActivityCenter cap while giving 5-minute resolution up to
+    /// 3 hours and 10–30 minute steps up to 10 hours.
+    public static let monitoringMilestoneTiers: [[Int]] = [
+        [1, 2, 3, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85],
+        [90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150, 155, 160, 165, 170, 175, 180, 190],
+        [200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300, 315, 330, 345, 360, 390, 420, 480, 540, 600]
     ]
+
+    public static var monitoringMilestonesMinutes: [Int] {
+        monitoringMilestoneTiers.flatMap { $0 }
+    }
 }
 
 public enum MonitorSampleKind: String, Codable, Sendable {
@@ -128,12 +150,27 @@ public enum ScreenTimeMonitorBridge {
     }
 
     public static func loadLog(from directoryURL: URL? = defaultContainerDirectoryURL) -> MonitorDailyLog? {
-        guard let directoryURL else { return nil }
-        let fileURL = directoryURL.appendingPathComponent(ScreenTimeSharedConstants.monitorLogFileName)
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(MonitorDailyLog.self, from: data)
+        let isDefault = (directoryURL == defaultContainerDirectoryURL)
+
+        if let directoryURL {
+            let fileURL = directoryURL.appendingPathComponent(ScreenTimeSharedConstants.monitorLogFileName)
+            if let data = try? Data(contentsOf: fileURL),
+               let log = try? decoder.decode(MonitorDailyLog.self, from: data) {
+                return log
+            }
+            if !isDefault {
+                return nil
+            }
+        }
+        if isDefault,
+           let groupDefaults = UserDefaults(suiteName: ScreenTimeSharedConstants.appGroupIdentifier),
+           let data = groupDefaults.data(forKey: ScreenTimeSharedConstants.monitorLogDefaultsKey),
+           let log = try? decoder.decode(MonitorDailyLog.self, from: data) {
+            return log
+        }
+        return nil
     }
 
     @discardableResult
@@ -158,6 +195,28 @@ public enum ScreenTimeMonitorBridge {
         return fresh
     }
 
+    /// Resets today's cumulative monitor watermarks when the user changes their
+    /// Work/Relax app selections so `includesPastActivity` recalculates cleanly
+    /// instead of remaining stuck at a removed app's earlier high watermark.
+    @discardableResult
+    public static func resetTodayLog(
+        at date: Date = Date(),
+        calendar: Calendar = .current,
+        in directoryURL: URL? = defaultContainerDirectoryURL
+    ) -> MonitorDailyLog? {
+        guard let directoryURL else { return nil }
+        let currentDay = dayKey(for: date, calendar: calendar)
+        let fresh = MonitorDailyLog(
+            dayKey: currentDay,
+            highestWorkMinutes: 0,
+            highestRelaxMinutes: 0,
+            lastUpdatedAt: date,
+            events: []
+        )
+        saveLog(fresh, to: directoryURL)
+        return fresh
+    }
+
     @discardableResult
     public static func recordThresholdReached(
         eventName: String,
@@ -165,6 +224,20 @@ public enum ScreenTimeMonitorBridge {
         calendar: Calendar = .current,
         in directoryURL: URL? = defaultContainerDirectoryURL
     ) -> MonitorDailyLog? {
+        recordThresholdReachedWithOutcome(
+            eventName: eventName,
+            at: date,
+            calendar: calendar,
+            in: directoryURL
+        )?.log
+    }
+
+    public static func recordThresholdReachedWithOutcome(
+        eventName: String,
+        at date: Date = Date(),
+        calendar: Calendar = .current,
+        in directoryURL: URL? = defaultContainerDirectoryURL
+    ) -> (log: MonitorDailyLog, didAdvance: Bool)? {
         guard let directoryURL,
               let (kind, cumulativeMinutes) = parseEventName(eventName) else {
             return nil
@@ -184,7 +257,7 @@ public enum ScreenTimeMonitorBridge {
         }
 
         guard cumulativeMinutes > previousHighest else {
-            return log
+            return (log, false)
         }
 
         let delta = cumulativeMinutes - previousHighest
@@ -211,7 +284,7 @@ public enum ScreenTimeMonitorBridge {
         log.lastUpdatedAt = date
 
         saveLog(log, to: directoryURL)
-        return log
+        return (log, true)
     }
 
     private static func saveLog(_ log: MonitorDailyLog, to directoryURL: URL) {
@@ -222,6 +295,11 @@ public enum ScreenTimeMonitorBridge {
         guard let data = try? encoder.encode(log) else { return }
         try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        if directoryURL == defaultContainerDirectoryURL,
+           let groupDefaults = UserDefaults(suiteName: ScreenTimeSharedConstants.appGroupIdentifier) {
+            groupDefaults.set(data, forKey: ScreenTimeSharedConstants.monitorLogDefaultsKey)
+            groupDefaults.synchronize()
+        }
     }
 }
 
@@ -519,19 +597,22 @@ public struct SharedHostConfigPayload: Codable, Equatable, Sendable {
     public var preferredChartStyleRaw: String
     /// Share of each app's time that counts as Work, 0...100. Keyed by stable token ID.
     public var appWorkSplits: [String: Double]?
+    public var hapticsEnabled: Bool?
 
     public init(
         updatedAt: Date = Date(),
         adjustmentsByDayKey: [String: SharedDayAdjustment] = [:],
         activeGoals: [SharedGoalConfig] = [],
         preferredChartStyleRaw: String = "bars",
-        appWorkSplits: [String: Double]? = nil
+        appWorkSplits: [String: Double]? = nil,
+        hapticsEnabled: Bool? = true
     ) {
         self.updatedAt = updatedAt
         self.adjustmentsByDayKey = adjustmentsByDayKey
         self.activeGoals = activeGoals
         self.preferredChartStyleRaw = preferredChartStyleRaw
         self.appWorkSplits = appWorkSplits
+        self.hapticsEnabled = hapticsEnabled
     }
 }
 
@@ -659,5 +740,1082 @@ public enum ReportSheetSignal {
         guard let defaults else { return 0 }
         defaults.synchronize()
         return defaults.integer(forKey: dismissTokenKey)
+    }
+}
+
+// MARK: - Widget Reload Throttling & Monitor Schedule Diagnostics
+
+public struct WidgetReloadThrottleState: Codable, Equatable, Sendable {
+    public var dayKey: String
+    public var lastReloadAt: Date
+    public var lastReloadTotalMinutes: Int
+    public var reloadsToday: Int
+
+    public init(dayKey: String, lastReloadAt: Date, lastReloadTotalMinutes: Int, reloadsToday: Int) {
+        self.dayKey = dayKey
+        self.lastReloadAt = lastReloadAt
+        self.lastReloadTotalMinutes = lastReloadTotalMinutes
+        self.reloadsToday = reloadsToday
+    }
+}
+
+public enum WidgetReloadThrottle {
+    public static let defaultMinimumInterval: TimeInterval = 120
+    public static let defaultCatchUpJumpMinutes: Int = 15
+    public static let defaultCatchUpMinimumInterval: TimeInterval = 1.5
+    public static let defaultMaxReloadsPerDay: Int = 45
+
+    public static func loadState(
+        from directoryURL: URL? = ScreenTimeMonitorBridge.defaultContainerDirectoryURL
+    ) -> WidgetReloadThrottleState? {
+        guard let directoryURL else { return nil }
+        let fileURL = directoryURL.appendingPathComponent(ScreenTimeSharedConstants.widgetReloadThrottleFileName)
+        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(WidgetReloadThrottleState.self, from: data)
+    }
+
+    /// Decides whether `BalanceDeviceMonitorExtension` should call
+    /// `WidgetCenter.shared.reloadAllTimelines()` now and records the decision
+    /// when allowed. Collapses rapid catch-up milestone bursts while allowing
+    /// one trailing catch-up reload once the burst settles and enforcing a daily cap.
+    public static func shouldReload(
+        now: Date = Date(),
+        totalMinutes: Int,
+        minimumInterval: TimeInterval = defaultMinimumInterval,
+        catchUpJumpMinutes: Int = defaultCatchUpJumpMinutes,
+        catchUpMinimumInterval: TimeInterval = defaultCatchUpMinimumInterval,
+        maxReloadsPerDay: Int = defaultMaxReloadsPerDay,
+        calendar: Calendar = .current,
+        in directoryURL: URL? = ScreenTimeMonitorBridge.defaultContainerDirectoryURL
+    ) -> Bool {
+        let todayKey = ScreenTimeMonitorBridge.dayKey(for: now, calendar: calendar)
+        let existing = loadState(from: directoryURL)
+
+        let reloadsToday: Int
+        let allowed: Bool
+
+        if let existing, existing.dayKey == todayKey {
+            if existing.reloadsToday >= maxReloadsPerDay {
+                return false
+            }
+            let elapsed = now.timeIntervalSince(existing.lastReloadAt)
+            let minuteJump = totalMinutes - existing.lastReloadTotalMinutes
+            if elapsed >= minimumInterval {
+                allowed = true
+            } else if minuteJump >= catchUpJumpMinutes && elapsed >= catchUpMinimumInterval {
+                allowed = true
+            } else {
+                allowed = false
+            }
+            reloadsToday = existing.reloadsToday + 1
+        } else {
+            allowed = true
+            reloadsToday = 1
+        }
+
+        if allowed, let directoryURL {
+            let next = WidgetReloadThrottleState(
+                dayKey: todayKey,
+                lastReloadAt: now,
+                lastReloadTotalMinutes: totalMinutes,
+                reloadsToday: reloadsToday
+            )
+            saveState(next, to: directoryURL)
+        }
+        return allowed
+    }
+
+    private static func saveState(_ state: WidgetReloadThrottleState, to directoryURL: URL) {
+        let fileURL = directoryURL.appendingPathComponent(ScreenTimeSharedConstants.widgetReloadThrottleFileName)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(state) else { return }
+        try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        if directoryURL == ScreenTimeMonitorBridge.defaultContainerDirectoryURL,
+           let groupDefaults = UserDefaults(suiteName: ScreenTimeSharedConstants.appGroupIdentifier) {
+            groupDefaults.set(data, forKey: ScreenTimeSharedConstants.widgetReloadThrottleDefaultsKey)
+            groupDefaults.synchronize()
+        }
+    }
+}
+
+public struct MonitorScheduleDiagnostics: Codable, Equatable, Sendable {
+    public var updatedAt: Date
+    public var attemptedSchedules: [String]
+    public var succeededSchedules: [String]
+    public var failedSchedules: [String: String]
+    public var activeCenterActivities: [String]
+    public var workEventCount: Int
+    public var relaxEventCount: Int
+
+    public init(
+        updatedAt: Date = Date(),
+        attemptedSchedules: [String],
+        succeededSchedules: [String],
+        failedSchedules: [String: String],
+        activeCenterActivities: [String],
+        workEventCount: Int,
+        relaxEventCount: Int
+    ) {
+        self.updatedAt = updatedAt
+        self.attemptedSchedules = attemptedSchedules
+        self.succeededSchedules = succeededSchedules
+        self.failedSchedules = failedSchedules
+        self.activeCenterActivities = activeCenterActivities
+        self.workEventCount = workEventCount
+        self.relaxEventCount = relaxEventCount
+    }
+
+    public static func save(
+        _ diagnostics: MonitorScheduleDiagnostics,
+        in directoryURL: URL? = ScreenTimeMonitorBridge.defaultContainerDirectoryURL
+    ) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(diagnostics) else { return }
+
+        if let directoryURL {
+            let fileURL = directoryURL.appendingPathComponent(ScreenTimeSharedConstants.monitorDiagnosticsFileName)
+            try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+            try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        if directoryURL == ScreenTimeMonitorBridge.defaultContainerDirectoryURL,
+           let groupDefaults = UserDefaults(suiteName: ScreenTimeSharedConstants.appGroupIdentifier) {
+            groupDefaults.set(data, forKey: ScreenTimeSharedConstants.monitorDiagnosticsDefaultsKey)
+            groupDefaults.synchronize()
+        }
+    }
+
+    public static func load(
+        from directoryURL: URL? = ScreenTimeMonitorBridge.defaultContainerDirectoryURL
+    ) -> MonitorScheduleDiagnostics? {
+        guard let directoryURL else { return nil }
+        let fileURL = directoryURL.appendingPathComponent(ScreenTimeSharedConstants.monitorDiagnosticsFileName)
+        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(MonitorScheduleDiagnostics.self, from: data)
+    }
+}
+
+// MARK: - Unified Freshness Rule (shared by app header and widget)
+
+public enum DataFreshness {
+    /// Data updated on today's local calendar day stays fresh all day unless an
+    /// explicit stale state (such as revoked permission or a diagnostic override)
+    /// is active.
+    public static func isStale(
+        lastUpdatedAt: Date?,
+        explicitlyStale: Bool = false,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Bool {
+        if explicitlyStale { return true }
+        guard let lastUpdatedAt else { return true }
+        return !calendar.isDate(lastUpdatedAt, inSameDayAs: now)
+    }
+}
+
+// MARK: - Live Widget Totals & Merge (Screen Time monitor -> widget while the app is closed)
+
+public struct MonitorLiveTotals: Equatable, Sendable {
+    public let dayKey: String
+    public let workMinutes: Int
+    public let relaxMinutes: Int
+    public let updatedAt: Date
+
+    public init(dayKey: String, workMinutes: Int, relaxMinutes: Int, updatedAt: Date) {
+        self.dayKey = dayKey
+        self.workMinutes = workMinutes
+        self.relaxMinutes = relaxMinutes
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct WidgetLiveMergeInput: Equatable, Sendable {
+    public var rawWorkMinutes: Int
+    public var rawRelaxMinutes: Int
+    public var manualWorkAdjustmentMinutes: Int
+    public var manualRelaxAdjustmentMinutes: Int
+    public var lastUpdatedAt: Date?
+    public var todayDateLabel: String
+    public var explicitlyStale: Bool
+    public var allowsLiveScreenTimeOverlay: Bool
+
+    public init(
+        rawWorkMinutes: Int,
+        rawRelaxMinutes: Int,
+        manualWorkAdjustmentMinutes: Int,
+        manualRelaxAdjustmentMinutes: Int,
+        lastUpdatedAt: Date?,
+        todayDateLabel: String,
+        explicitlyStale: Bool,
+        allowsLiveScreenTimeOverlay: Bool
+    ) {
+        self.rawWorkMinutes = max(0, rawWorkMinutes)
+        self.rawRelaxMinutes = max(0, rawRelaxMinutes)
+        self.manualWorkAdjustmentMinutes = manualWorkAdjustmentMinutes
+        self.manualRelaxAdjustmentMinutes = manualRelaxAdjustmentMinutes
+        self.lastUpdatedAt = lastUpdatedAt
+        self.todayDateLabel = todayDateLabel
+        self.explicitlyStale = explicitlyStale
+        self.allowsLiveScreenTimeOverlay = allowsLiveScreenTimeOverlay
+    }
+}
+
+public struct WidgetLiveMergeResult: Equatable, Sendable {
+    public var rawWorkMinutes: Int
+    public var rawRelaxMinutes: Int
+    public var manualWorkAdjustmentMinutes: Int
+    public var manualRelaxAdjustmentMinutes: Int
+    public var workMinutes: Int
+    public var relaxMinutes: Int
+    public var ratioFormatted: String
+    public var todayDateLabel: String
+    public var lastUpdatedAt: Date?
+    public var isStale: Bool
+}
+
+public enum WidgetLiveMerge {
+    /// Merges the app's saved snapshot with live Screen Time monitor totals while
+    /// keeping both positive and negative manual adjustments intact and applying
+    /// the same calendar-day freshness rule used by the app header.
+    public static func merge(
+        input: WidgetLiveMergeInput,
+        liveTotals: MonitorLiveTotals?,
+        todayAdjustment: SharedDayAdjustment? = nil,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> WidgetLiveMergeResult {
+        let todayKey = ScreenTimeMonitorBridge.dayKey(for: now, calendar: calendar)
+        let appSnapshotIsFromToday = input.lastUpdatedAt.map {
+            calendar.isDate($0, inSameDayAs: now)
+        } ?? false
+
+        let manualWorkForToday: Int
+        let manualRelaxForToday: Int
+        if let todayAdjustment {
+            manualWorkForToday = Int((Double(todayAdjustment.workSeconds) / 60.0).rounded())
+            manualRelaxForToday = Int((Double(todayAdjustment.relaxSeconds) / 60.0).rounded())
+        } else if appSnapshotIsFromToday {
+            manualWorkForToday = input.manualWorkAdjustmentMinutes
+            manualRelaxForToday = input.manualRelaxAdjustmentMinutes
+        } else {
+            manualWorkForToday = 0
+            manualRelaxForToday = 0
+        }
+
+        if input.allowsLiveScreenTimeOverlay,
+           let live = liveTotals,
+           live.dayKey == todayKey {
+            let mergedRawWork: Int
+            let mergedRawRelax: Int
+            let mergedUpdatedAt: Date
+            let stillExplicitlyStale: Bool
+
+            if appSnapshotIsFromToday {
+                mergedRawWork = max(input.rawWorkMinutes, live.workMinutes)
+                mergedRawRelax = max(input.rawRelaxMinutes, live.relaxMinutes)
+                let previousUpdated = input.lastUpdatedAt ?? live.updatedAt
+                mergedUpdatedAt = max(previousUpdated, live.updatedAt)
+                stillExplicitlyStale = input.explicitlyStale && live.updatedAt <= previousUpdated
+            } else {
+                mergedRawWork = live.workMinutes
+                mergedRawRelax = live.relaxMinutes
+                mergedUpdatedAt = live.updatedAt
+                stillExplicitlyStale = false
+            }
+
+            let finalWork = max(0, mergedRawWork + manualWorkForToday)
+            let finalRelax = max(0, mergedRawRelax + manualRelaxForToday)
+
+            let formatter = DateFormatter()
+            formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone
+            formatter.dateFormat = "EEE, MMM d"
+
+            return WidgetLiveMergeResult(
+                rawWorkMinutes: mergedRawWork,
+                rawRelaxMinutes: mergedRawRelax,
+                manualWorkAdjustmentMinutes: manualWorkForToday,
+                manualRelaxAdjustmentMinutes: manualRelaxForToday,
+                workMinutes: finalWork,
+                relaxMinutes: finalRelax,
+                ratioFormatted: WidgetFaceFormatting.ratio(work: finalWork, relax: finalRelax),
+                todayDateLabel: formatter.string(from: now),
+                lastUpdatedAt: mergedUpdatedAt,
+                isStale: DataFreshness.isStale(
+                    lastUpdatedAt: mergedUpdatedAt,
+                    explicitlyStale: stillExplicitlyStale,
+                    now: now,
+                    calendar: calendar
+                )
+            )
+        }
+
+        let appliedManualWork = appSnapshotIsFromToday ? manualWorkForToday : input.manualWorkAdjustmentMinutes
+        let appliedManualRelax = appSnapshotIsFromToday ? manualRelaxForToday : input.manualRelaxAdjustmentMinutes
+        let finalWork = max(0, input.rawWorkMinutes + appliedManualWork)
+        let finalRelax = max(0, input.rawRelaxMinutes + appliedManualRelax)
+        let hasActivity = (finalWork + finalRelax) > 0
+
+        let isStale: Bool = if hasActivity {
+            DataFreshness.isStale(
+                lastUpdatedAt: input.lastUpdatedAt,
+                explicitlyStale: input.explicitlyStale,
+                now: now,
+                calendar: calendar
+            )
+        } else {
+            input.explicitlyStale
+        }
+
+        return WidgetLiveMergeResult(
+            rawWorkMinutes: input.rawWorkMinutes,
+            rawRelaxMinutes: input.rawRelaxMinutes,
+            manualWorkAdjustmentMinutes: appliedManualWork,
+            manualRelaxAdjustmentMinutes: appliedManualRelax,
+            workMinutes: finalWork,
+            relaxMinutes: finalRelax,
+            ratioFormatted: WidgetFaceFormatting.ratio(work: finalWork, relax: finalRelax),
+            todayDateLabel: input.todayDateLabel,
+            lastUpdatedAt: input.lastUpdatedAt,
+            isStale: isStale
+        )
+    }
+}
+
+public extension ScreenTimeMonitorBridge {
+    /// The freshest real Screen Time totals for today in the shared container.
+    /// The widget builds its timeline from this, so it keeps moving after the app closes.
+    static func liveTotals(
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        in directoryURL: URL? = defaultContainerDirectoryURL
+    ) -> MonitorLiveTotals? {
+        let today = dayKey(for: now, calendar: calendar)
+
+        // A full multi-device report carries every device and exact totals.
+        let report = MultiDeviceReportBridge.loadSnapshot(forDayKey: today, from: directoryURL)
+        var work = report.map { Int((Double($0.totalWorkSeconds) / 60.0).rounded()) } ?? 0
+        var relax = report.map { Int((Double($0.totalRelaxSeconds) / 60.0).rounded()) } ?? 0
+        var updatedAt = report?.updatedAt ?? .distantPast
+
+        // The monitor log is written by the DeviceActivityMonitor extension on
+        // every Work/Relax milestone, even when the host app is not running.
+        if let log = loadLog(from: directoryURL), log.dayKey == today {
+            let eventWork = log.events.filter { $0.kind == .work }.map(\.cumulativeMinutes).max() ?? 0
+            let eventRelax = log.events.filter { $0.kind == .relax }.map(\.cumulativeMinutes).max() ?? 0
+            let logWork = max(log.highestWorkMinutes, eventWork)
+            let logRelax = max(log.highestRelaxMinutes, eventRelax)
+            if logWork + logRelax > 0 {
+                // Neither source is always ahead: keep the larger total for each
+                // side and the freshest timestamp.
+                work = max(work, logWork)
+                relax = max(relax, logRelax)
+                updatedAt = max(updatedAt, log.lastUpdatedAt)
+            }
+        }
+
+        guard work + relax > 0, updatedAt > .distantPast else { return nil }
+        return MonitorLiveTotals(
+            dayKey: today,
+            workMinutes: work,
+            relaxMinutes: relax,
+            updatedAt: updatedAt
+        )
+    }
+}
+
+// MARK: - Shared Widget Faces (one source for the widget and the Settings preview)
+
+public struct WidgetFaceSplit: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let label: String
+    public let workMinutes: Int
+    public let relaxMinutes: Int
+
+    public init(id: String, label: String, workMinutes: Int, relaxMinutes: Int) {
+        self.id = id
+        self.label = label
+        self.workMinutes = workMinutes
+        self.relaxMinutes = relaxMinutes
+    }
+}
+
+public struct WidgetFaceData: Equatable, Sendable {
+    public var ratioText: String
+    public var dateLabel: String
+    public var workMinutes: Int
+    public var relaxMinutes: Int
+    public var unclassifiedMinutes: Int
+    public var goalHeadline: String?
+    public var goalDetail: String?
+    public var isOverGoalWarning: Bool
+    public var isStale: Bool
+    public var lastUpdatedAt: Date?
+    public var scopeLabel: String?
+    public var hidesValues: Bool
+    public var hourly: [WidgetFaceSplit]
+    public var sevenDay: [WidgetFaceSplit]
+
+    public init(
+        ratioText: String = "—",
+        dateLabel: String = "Today",
+        workMinutes: Int = 0,
+        relaxMinutes: Int = 0,
+        unclassifiedMinutes: Int = 0,
+        goalHeadline: String? = nil,
+        goalDetail: String? = nil,
+        isOverGoalWarning: Bool = false,
+        isStale: Bool = false,
+        lastUpdatedAt: Date? = nil,
+        scopeLabel: String? = nil,
+        hidesValues: Bool = false,
+        hourly: [WidgetFaceSplit] = [],
+        sevenDay: [WidgetFaceSplit] = []
+    ) {
+        self.ratioText = ratioText
+        self.dateLabel = dateLabel
+        self.workMinutes = workMinutes
+        self.relaxMinutes = relaxMinutes
+        self.unclassifiedMinutes = unclassifiedMinutes
+        self.goalHeadline = goalHeadline
+        self.goalDetail = goalDetail
+        self.isOverGoalWarning = isOverGoalWarning
+        self.isStale = isStale
+        self.lastUpdatedAt = lastUpdatedAt
+        self.scopeLabel = scopeLabel
+        self.hidesValues = hidesValues
+        self.hourly = hourly
+        self.sevenDay = sevenDay
+    }
+
+    public var hasActivity: Bool { workMinutes + relaxMinutes > 0 }
+
+    public var workText: String { WidgetFaceFormatting.duration(minutes: workMinutes) }
+    public var relaxText: String { WidgetFaceFormatting.duration(minutes: relaxMinutes) }
+
+    public var updatedText: String {
+        guard hasActivity, let lastUpdatedAt else { return "No data yet" }
+        let time = WidgetFaceFormatting.time(lastUpdatedAt)
+        return isStale ? "Stale • \(time)" : "Updated \(time)"
+    }
+
+    public func updatedText(includeScope: Bool) -> String {
+        guard includeScope, hasActivity, let scopeLabel, !scopeLabel.isEmpty else {
+            return updatedText
+        }
+        return "\(scopeLabel) • \(updatedText)"
+    }
+
+    public var updatedSymbol: String {
+        isStale ? "clock.badge.exclamationmark" : "clock"
+    }
+}
+
+public enum WidgetFaceFormatting {
+    public static func time(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    public static func duration(minutes: Int) -> String {
+        let value = abs(minutes)
+        let hours = value / 60
+        let mins = value % 60
+        if hours == 0 { return "\(mins)m" }
+        if mins == 0 { return "\(hours)h" }
+        return "\(hours)h \(mins)m"
+    }
+
+    public static func ratio(work: Int, relax: Int) -> String {
+        guard work + relax > 0 else { return "—" }
+        guard relax > 0 else { return "—" }
+        guard work > 0 else { return "0.0 : 1" }
+        let value = Double(work) / Double(relax)
+        if value < 0.1 { return "< 0.1 : 1" }
+        let rounded = (value * 10.0).rounded() / 10.0
+        return String(format: "%.1f : 1", rounded)
+    }
+}
+
+public enum BalanceWidgetFaceTheme {
+    public static let background = Color.black
+    public static let raised = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0)
+    public static let work = Color(red: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0)
+    /// Relax carries the alert red, the same signal the app uses for Relax time and warnings.
+    public static let relax = Color(red: 255.0 / 255.0, green: 69.0 / 255.0, blue: 58.0 / 255.0)
+    public static let alert = relax
+    public static let accent = Color(red: 10.0 / 255.0, green: 132.0 / 255.0, blue: 255.0 / 255.0)
+    public static let textPrimary = Color.white
+    public static let textSecondary = Color(red: 160.0 / 255.0, green: 165.0 / 255.0, blue: 175.0 / 255.0)
+    public static let border = Color.white.opacity(0.12)
+    public static let divider = Color.white.opacity(0.08)
+
+    public static func label(size: CGFloat, weight: Font.Weight = .bold) -> Font {
+        let name: String
+        switch weight {
+        case .black, .heavy, .bold: name = "Inter-Bold"
+        case .semibold: name = "Inter-SemiBold"
+        case .medium: name = "Inter-Medium"
+        default: name = "Inter-Regular"
+        }
+        return Font.custom(name, size: size)
+    }
+
+    public static func metric(size: CGFloat) -> Font {
+        Font.custom("BarlowCondensed-Bold", size: size).monospacedDigit()
+    }
+}
+
+public struct BalanceWidgetFaceBar: View {
+    public let workMinutes: Int
+    public let relaxMinutes: Int
+    public var barHeight: CGFloat
+
+    public init(workMinutes: Int, relaxMinutes: Int, barHeight: CGFloat = 5) {
+        self.workMinutes = workMinutes
+        self.relaxMinutes = relaxMinutes
+        self.barHeight = barHeight
+    }
+
+    public var body: some View {
+        GeometryReader { geo in
+            let total = workMinutes + relaxMinutes
+            if total == 0 {
+                Capsule().fill(BalanceWidgetFaceTheme.border)
+            } else {
+                let spacing: CGFloat = (workMinutes > 0 && relaxMinutes > 0) ? 2 : 0
+                let available = max(0, geo.size.width - spacing)
+                HStack(spacing: spacing) {
+                    if workMinutes > 0 {
+                        Capsule()
+                            .fill(BalanceWidgetFaceTheme.work)
+                            .frame(width: max(4, available * CGFloat(workMinutes) / CGFloat(total)))
+                    }
+                    if relaxMinutes > 0 {
+                        Capsule()
+                            .fill(BalanceWidgetFaceTheme.relax)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .frame(height: barHeight)
+    }
+}
+
+public struct BalanceWidgetUpdatedLabel: View {
+    public let face: WidgetFaceData
+    public var size: CGFloat
+    public var includeScope: Bool
+
+    public init(face: WidgetFaceData, size: CGFloat = 9, includeScope: Bool = false) {
+        self.face = face
+        self.size = size
+        self.includeScope = includeScope
+    }
+
+    public var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: face.updatedSymbol)
+                .font(.system(size: size - 1))
+            Text(face.updatedText(includeScope: includeScope))
+                .font(BalanceWidgetFaceTheme.label(size: size, weight: .regular).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+    }
+}
+
+private struct BalanceWidgetStaleChip: View {
+    var body: some View {
+        Text("STALE")
+            .font(BalanceWidgetFaceTheme.label(size: 8))
+            .foregroundStyle(BalanceWidgetFaceTheme.alert)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(BalanceWidgetFaceTheme.raised))
+            .lineLimit(1)
+    }
+}
+
+public struct BalanceWidgetSmallFace: View {
+    public let face: WidgetFaceData
+
+    public init(face: WidgetFaceData) {
+        self.face = face
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Text("DAILY RATIO")
+                    .font(BalanceWidgetFaceTheme.label(size: 9))
+                    .tracking(1.0)
+                    .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+
+                Spacer(minLength: 2)
+
+                if face.isStale {
+                    BalanceWidgetStaleChip()
+                } else {
+                    Image(systemName: "sparkle")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(BalanceWidgetFaceTheme.accent)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            Text(face.hidesValues ? "• : •" : face.ratioText)
+                .font(BalanceWidgetFaceTheme.metric(size: 32))
+                .foregroundStyle(BalanceWidgetFaceTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+
+            BalanceWidgetFaceBar(workMinutes: face.workMinutes, relaxMinutes: face.relaxMinutes)
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 6) {
+                Text("W \(face.workText)")
+                    .font(BalanceWidgetFaceTheme.label(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(BalanceWidgetFaceTheme.work)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 2)
+                Text("R \(face.relaxText)")
+                    .font(BalanceWidgetFaceTheme.label(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(BalanceWidgetFaceTheme.relax)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+
+            BalanceWidgetUpdatedLabel(face: face, size: 8.5)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
+public struct BalanceWidgetMediumFace: View {
+    public let face: WidgetFaceData
+
+    public init(face: WidgetFaceData) {
+        self.face = face
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("DAILY RATIO • \(face.dateLabel.uppercased())")
+                    .font(BalanceWidgetFaceTheme.label(size: 9))
+                    .tracking(1.0)
+                    .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+
+                Spacer(minLength: 2)
+
+                if face.isStale {
+                    BalanceWidgetStaleChip()
+                } else {
+                    Image(systemName: "sparkle")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(BalanceWidgetFaceTheme.accent)
+                }
+            }
+
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(face.hidesValues ? "• : •" : face.ratioText)
+                        .font(BalanceWidgetFaceTheme.metric(size: 34))
+                        .foregroundStyle(BalanceWidgetFaceTheme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+
+                    BalanceWidgetFaceBar(workMinutes: face.workMinutes, relaxMinutes: face.relaxMinutes)
+
+                    HStack(spacing: 10) {
+                        Label(face.workText, systemImage: "briefcase.fill")
+                            .font(BalanceWidgetFaceTheme.label(size: 10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(BalanceWidgetFaceTheme.work)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+
+                        Label(face.relaxText, systemImage: "cup.and.saucer.fill")
+                            .font(BalanceWidgetFaceTheme.label(size: 10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(BalanceWidgetFaceTheme.relax)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+
+                    BalanceWidgetUpdatedLabel(face: face, size: 9, includeScope: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if !face.sevenDay.isEmpty {
+                    BalanceWidgetSevenDayChart(face: face)
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
+private struct BalanceWidgetSevenDayChart: View {
+    let face: WidgetFaceData
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("7-DAY SPLIT")
+                .font(BalanceWidgetFaceTheme.label(size: 8))
+                .tracking(0.5)
+                .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+
+            HStack(alignment: .bottom, spacing: 5) {
+                let maxValue = max(30, face.sevenDay.map { $0.workMinutes + $0.relaxMinutes }.max() ?? 60)
+                ForEach(face.sevenDay.suffix(7)) { point in
+                    VStack(spacing: 2) {
+                        GeometryReader { geo in
+                            let height = max(4, geo.size.height)
+                            let workHeight = height * CGFloat(point.workMinutes) / CGFloat(maxValue)
+                            let relaxHeight = height * CGFloat(point.relaxMinutes) / CGFloat(maxValue)
+                            VStack(spacing: 1) {
+                                Spacer(minLength: 0)
+                                if point.relaxMinutes > 0 {
+                                    RoundedRectangle(cornerRadius: 1.5)
+                                        .fill(BalanceWidgetFaceTheme.relax)
+                                        .frame(height: max(2, relaxHeight))
+                                }
+                                if point.workMinutes > 0 {
+                                    RoundedRectangle(cornerRadius: 1.5)
+                                        .fill(BalanceWidgetFaceTheme.work)
+                                        .frame(height: max(2, workHeight))
+                                }
+                            }
+                        }
+                        Text(Self.dayLabel(point.label))
+                            .font(BalanceWidgetFaceTheme.label(size: 7, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .frame(width: 110, height: 74)
+    }
+
+    /// The app labels days as "Dec 7"; the widget needs one compact token.
+    private static func dayLabel(_ raw: String) -> String {
+        if let last = raw.split(separator: " ").last, Int(last) != nil {
+            return String(last)
+        }
+        return String(raw.prefix(1))
+    }
+}
+
+public struct BalanceWidgetLargeFace: View {
+    public let face: WidgetFaceData
+
+    public init(face: WidgetFaceData) {
+        self.face = face
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Text("DAILY RATIO")
+                    .font(BalanceWidgetFaceTheme.label(size: 11))
+                    .tracking(1.2)
+                    .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+
+                Spacer()
+
+                if face.isStale {
+                    BalanceWidgetStaleChip()
+                } else {
+                    HStack(spacing: 5) {
+                        Image(systemName: "sparkle")
+                            .font(.caption2)
+                            .foregroundStyle(BalanceWidgetFaceTheme.accent)
+                        Text(face.dateLabel)
+                            .font(BalanceWidgetFaceTheme.label(size: 11, weight: .medium))
+                            .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+                    }
+                }
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(face.hidesValues ? "• : •" : face.ratioText)
+                    .font(BalanceWidgetFaceTheme.metric(size: 46))
+                    .foregroundStyle(BalanceWidgetFaceTheme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+
+                Text("Work to Relax")
+                    .font(BalanceWidgetFaceTheme.label(size: 13, weight: .medium))
+                    .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+
+                Spacer()
+            }
+
+            BalanceWidgetFaceBar(workMinutes: face.workMinutes, relaxMinutes: face.relaxMinutes)
+
+            HStack(spacing: 14) {
+                Label("\(face.workText) Work", systemImage: "briefcase.fill")
+                    .font(BalanceWidgetFaceTheme.label(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(BalanceWidgetFaceTheme.work)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+
+                Spacer()
+
+                Label("\(face.relaxText) Relax", systemImage: "cup.and.saucer.fill")
+                    .font(BalanceWidgetFaceTheme.label(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(BalanceWidgetFaceTheme.relax)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+
+            if let headline = face.goalHeadline, let detail = face.goalDetail, !face.hidesValues {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: face.isOverGoalWarning ? "exclamationmark.triangle.fill" : "target")
+                            .font(.caption)
+                            .foregroundStyle(face.isOverGoalWarning ? BalanceWidgetFaceTheme.alert : BalanceWidgetFaceTheme.work)
+
+                        Text(headline)
+                            .font(BalanceWidgetFaceTheme.label(size: 12))
+                            .foregroundStyle(BalanceWidgetFaceTheme.textPrimary)
+                            .lineLimit(1)
+
+                        Spacer()
+                    }
+
+                    Text(detail)
+                        .font(BalanceWidgetFaceTheme.label(size: 11, weight: .regular))
+                        .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+                        .lineLimit(2)
+                }
+                .padding(12)
+                .background(BalanceWidgetFaceTheme.raised)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(BalanceWidgetFaceTheme.divider, lineWidth: 1)
+                )
+            }
+
+            if !face.sevenDay.isEmpty && !face.hidesValues {
+                BalanceWidgetLargeSevenDayChart(face: face)
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 8) {
+                if face.unclassifiedMinutes > 0 && !face.hidesValues {
+                    Label("\(WidgetFaceFormatting.duration(minutes: face.unclassifiedMinutes)) other", systemImage: "square.grid.2x2.fill")
+                        .font(BalanceWidgetFaceTheme.label(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                BalanceWidgetUpdatedLabel(face: face, size: 10, includeScope: true)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
+private struct BalanceWidgetLargeSevenDayChart: View {
+    let face: WidgetFaceData
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("7-DAY SPLIT")
+                    .font(BalanceWidgetFaceTheme.label(size: 9))
+                    .tracking(0.8)
+                    .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+
+                Spacer()
+
+                HStack(spacing: 8) {
+                    HStack(spacing: 3) {
+                        Circle().fill(BalanceWidgetFaceTheme.work).frame(width: 5, height: 5)
+                        Text("Work")
+                    }
+                    HStack(spacing: 3) {
+                        Circle().fill(BalanceWidgetFaceTheme.relax).frame(width: 5, height: 5)
+                        Text("Relax")
+                    }
+                }
+                .font(BalanceWidgetFaceTheme.label(size: 9, weight: .medium))
+                .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+            }
+
+            HStack(alignment: .bottom, spacing: 8) {
+                let maxValue = max(30, face.sevenDay.map { $0.workMinutes + $0.relaxMinutes }.max() ?? 60)
+                ForEach(face.sevenDay.suffix(7)) { point in
+                    VStack(spacing: 4) {
+                        GeometryReader { geo in
+                            let height = max(6, geo.size.height)
+                            let workHeight = height * CGFloat(point.workMinutes) / CGFloat(maxValue)
+                            let relaxHeight = height * CGFloat(point.relaxMinutes) / CGFloat(maxValue)
+                            VStack(spacing: 1.5) {
+                                Spacer(minLength: 0)
+                                if point.relaxMinutes > 0 {
+                                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                        .fill(BalanceWidgetFaceTheme.relax)
+                                        .frame(height: max(3, relaxHeight))
+                                }
+                                if point.workMinutes > 0 {
+                                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                        .fill(BalanceWidgetFaceTheme.work)
+                                        .frame(height: max(3, workHeight))
+                                }
+                            }
+                        }
+                        Text(Self.dayLabel(point.label))
+                            .font(BalanceWidgetFaceTheme.label(size: 9, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .frame(height: 62)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(BalanceWidgetFaceTheme.raised)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(BalanceWidgetFaceTheme.divider, lineWidth: 1)
+        )
+    }
+
+    private static func dayLabel(_ raw: String) -> String {
+        if let last = raw.split(separator: " ").last, Int(last) != nil {
+            return String(last)
+        }
+        return String(raw.prefix(2))
+    }
+}
+
+// MARK: - Darwin Bridges Between DeviceActivityReport Extension & Host App
+
+public enum ReportHapticKind: String {
+    case grab = "com.projectstreak.balance.dialHaptic.grab"
+    case detent = "com.projectstreak.balance.dialHaptic.detent"
+    case release = "com.projectstreak.balance.dialHaptic.release"
+}
+
+public enum ReportHapticBridge {
+    private static var isListening = false
+    private static var handler: ((ReportHapticKind) -> Void)?
+
+    public static func post(_ kind: ReportHapticKind) {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        CFNotificationCenterPostNotification(
+            center,
+            CFNotificationName(kind.rawValue as CFString),
+            nil,
+            nil,
+            true
+        )
+    }
+
+    public static func startHostListener(onEvent: @escaping (ReportHapticKind) -> Void) {
+        handler = onEvent
+        guard !isListening else { return }
+        isListening = true
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let kinds: [ReportHapticKind] = [.grab, .detent, .release]
+        for kind in kinds {
+            CFNotificationCenterAddObserver(
+                center,
+                nil,
+                { _, _, name, _, _ in
+                    guard let raw = name?.rawValue as String?,
+                          let parsed = ReportHapticKind(rawValue: raw) else { return }
+                    DispatchQueue.main.async {
+                        ReportHapticBridge.handler?(parsed)
+                    }
+                },
+                kind.rawValue as CFString,
+                nil,
+                .deliverImmediately
+            )
+        }
+    }
+}
+
+public enum ReportSubpageBridge {
+    public static let pushedName = "com.projectstreak.balance.reportSubpage.pushed"
+    public static let poppedName = "com.projectstreak.balance.reportSubpage.popped"
+    private static var isListening = false
+    private static var listeners: [UUID: (Bool) -> Void] = [:]
+
+    public static func post(pushed: Bool) {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        CFNotificationCenterPostNotification(
+            center,
+            CFNotificationName((pushed ? pushedName : poppedName) as CFString),
+            nil,
+            nil,
+            true
+        )
+    }
+
+    @discardableResult
+    public static func addObserver(_ onChange: @escaping (Bool) -> Void) -> UUID {
+        let id = UUID()
+        listeners[id] = onChange
+        if !isListening {
+            isListening = true
+            let center = CFNotificationCenterGetDarwinNotifyCenter()
+            for name in [pushedName, poppedName] {
+                CFNotificationCenterAddObserver(
+                    center,
+                    nil,
+                    { _, _, cfName, _, _ in
+                        guard let raw = cfName?.rawValue as String? else { return }
+                        let isPushed = (raw == ReportSubpageBridge.pushedName)
+                        DispatchQueue.main.async {
+                            for callback in ReportSubpageBridge.listeners.values {
+                                callback(isPushed)
+                            }
+                        }
+                    },
+                    name as CFString,
+                    nil,
+                    .deliverImmediately
+                )
+            }
+        }
+        return id
+    }
+
+    public static func removeObserver(_ id: UUID) {
+        listeners.removeValue(forKey: id)
     }
 }

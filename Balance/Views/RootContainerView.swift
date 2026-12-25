@@ -48,6 +48,18 @@ public struct RootContainerView: View {
             }
         }
         .onAppear {
+            ReportHapticBridge.startHostListener { kind in
+                guard store.preferences.hapticsEnabled else { return }
+                switch kind {
+                case .grab:
+                    HapticManager.prepareDial()
+                    HapticManager.mediumImpact()
+                case .detent:
+                    HapticManager.rigidTick()
+                case .release:
+                    HapticManager.lightTick()
+                }
+            }
             let args = ProcessInfo.processInfo.arguments
             if args.contains("--tab-trends") {
                 store.selectedTab = .trends
@@ -149,9 +161,8 @@ public struct RootContainerView: View {
         .onChange(of: store.selectedTab) { oldTab, newTab in
             if newTab == .log {
                 openLogSession(from: oldTab)
-            } else if oldTab == .overview {
-                // Leaving Overview: close the report's sheet for good. The report
-                // view itself stays alive, so the next visit shows the same data.
+            } else if oldTab == .overview || oldTab == .trends {
+                // Leaving Overview or Trends: close any report sheet for good.
                 ReportSheetSignal.requestDismiss()
             }
         }
@@ -159,21 +170,22 @@ public struct RootContainerView: View {
 
     private func openLogSession(from oldTab: AppDataStore.AppTab) {
         HapticManager.mediumImpact()
-        if oldTab == .overview {
-            // Close the report's sheet first; the two sheets must not stack.
+        let returnTab: AppDataStore.AppTab = (oldTab == .log) ? .overview : oldTab
+        if returnTab == .overview || returnTab == .trends {
+            // Close any open report sheet first so two sheets never stack.
             ReportSheetSignal.requestDismiss()
             DispatchQueue.main.async {
-                store.selectedTab = oldTab
+                store.selectedTab = returnTab
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + ReportSheetSignal.logSessionDelay) {
-                if store.selectedTab == .overview {
+                if store.selectedTab == returnTab {
                     activeSheet = .manualAdjustments
                 }
             }
         } else {
             activeSheet = .manualAdjustments
             DispatchQueue.main.async {
-                store.selectedTab = oldTab
+                store.selectedTab = returnTab
             }
         }
     }

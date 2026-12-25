@@ -20,6 +20,8 @@ public struct OverviewScreen: View {
     @State private var reportReloadToken: Int = 0
     @State private var isShowingFullReport: Bool = false
     @State private var editingAppItem: HostEditableAppItem? = nil
+    @State private var isReportSubpageActive: Bool = false
+    @State private var subpageObserverID: UUID? = nil
 
     public init(
         onOpenAppClassification: @escaping () -> Void,
@@ -104,18 +106,17 @@ public struct OverviewScreen: View {
 
     // MARK: - Physical Device Live Screen Time Shell (Native iOS 26 Top Bar Safe Area + Unified Extension ScrollView)
     private var liveExtensionOverviewShell: some View {
-        EmbeddableScreenTimeReportView(
-            selectedDate: store.overviewSelectedDate,
-            isFullScreen: false,
-            reloadToken: reportReloadToken,
-            sheetIsFlushWithBottom: reportSheetIsFlushWithBottom
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(BrandTheme.canvasMidnight.ignoresSafeArea())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+        ZStack(alignment: .topTrailing) {
+            EmbeddableScreenTimeReportView(
+                selectedDate: store.overviewSelectedDate,
+                isFullScreen: false,
+                reloadToken: reportReloadToken,
+                sheetIsFlushWithBottom: reportSheetIsFlushWithBottom
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(BrandTheme.canvasMidnight.ignoresSafeArea())
+
+            if !isReportSubpageActive {
                 Menu {
                     Button("App Categories", action: onOpenAppClassification)
                     Button("Add Manual Adjustment", action: onOpenManualAdjustments)
@@ -131,9 +132,32 @@ public struct OverviewScreen: View {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(BrandTheme.textPrimary)
+                        .frame(width: 36, height: 36)
+                        .background(
+                            Circle()
+                                .fill(BrandTheme.surfaceGraphite)
+                                .overlay(Circle().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
+                        )
                 }
                 .accessibilityLabel("Overview menu")
+                .padding(.top, 8)
+                .padding(.trailing, BrandTheme.screenGutter)
             }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            if subpageObserverID == nil {
+                subpageObserverID = ReportSubpageBridge.addObserver { pushed in
+                    isReportSubpageActive = pushed
+                }
+            }
+        }
+        .onDisappear {
+            if let id = subpageObserverID {
+                ReportSubpageBridge.removeObserver(id)
+                subpageObserverID = nil
+            }
+            isReportSubpageActive = false
         }
     }
 
@@ -150,13 +174,11 @@ public struct OverviewScreen: View {
                 activityRhythmCard(report: report)
 
                 localScreenTimeReportSection(report: report)
-
-                Spacer(minLength: 96)
             }
             .padding(.horizontal, BrandTheme.screenGutter)
             .padding(.top, 10)
         }
-        .contentMargins(.bottom, 104, for: .scrollContent)
+        .contentMargins(.bottom, BrandTheme.tabBarContentInset, for: .scrollContent)
         .background(BrandTheme.canvasMidnight.ignoresSafeArea())
         .navigationTitle("Overview")
         .navigationBarTitleDisplayMode(.large)
@@ -227,6 +249,9 @@ private struct DailyRatioDialCard: View {
     @State private var scrubAngleDegrees: Double = 0.0
     @State private var lastTouchAngle: Double? = nil
     @State private var lastHapticDetent: Int = 0
+    @State private var hapticGrabTick: Int = 0
+    @State private var hapticDetentTick: Int = 0
+    @State private var hapticReleaseTick: Int = 0
 
     private func naturalReportDegrees() -> Double {
         let work = report.totalWorkMinutes
@@ -251,6 +276,11 @@ private struct DailyRatioDialCard: View {
         currentAngleDegrees >= 0
     }
 
+    /// True when the day has work or relax time. A ratio needs data to exist.
+    private var hasAnyActivity: Bool {
+        report.totalWorkMinutes + report.totalRelaxMinutes > 0
+    }
+
     private var ratioDisplayString: String {
         if isScrubbing {
             let angle = scrubAngleDegrees
@@ -270,20 +300,29 @@ private struct DailyRatioDialCard: View {
     }
 
     private var statusBadge: (text: String, color: Color) {
+        // No data must never read as a 1:1 day. Say what is missing instead.
+        if !hasAnyActivity {
+            return ("NO ACTIVITY YET", BrandTheme.textSecondary)
+        }
+        if report.totalRelaxMinutes <= 0 {
+            return ("NO RELAX TIME YET", BrandTheme.textSecondary)
+        }
+        if report.totalWorkMinutes <= 0 {
+            return ("NO WORK TIME YET", BrandTheme.textSecondary)
+        }
+
         let angle = currentAngleDegrees
         let isWork = angle >= 0
         let absDeg = abs(angle)
         let color = isWork ? BrandTheme.workGreen : BrandTheme.alertRed
 
-        if absDeg < 2.0 {
-            return ("1:1 EQUILIBRIUM", BrandTheme.textPrimary.opacity(0.8))
-        }
-
         if isScrubbing {
             return (isWork ? "WORK DOMINANT (+)" : "RELAX DOMINANT (−)", color)
-        } else {
-            return (isWork ? "WORK TARGET" : "RELAX LEAD", color)
         }
+        if absDeg < 2.0 {
+            return ("EVEN SPLIT", BrandTheme.textPrimary.opacity(0.8))
+        }
+        return (isWork ? "WORK LEADS" : "RELAX LEADS", color)
     }
 
     private var simulatedDurations: (work: Int, relax: Int) {
@@ -311,35 +350,58 @@ private struct DailyRatioDialCard: View {
         atan2(point.y - center.y, point.x - center.x) * 180.0 / Double.pi
     }
 
+    private var dialTitle: some View {
+        Text("Daily Ratio")
+            .font(BrandTheme.captionFont(size: 14, weight: .medium))
+            .foregroundStyle(BrandTheme.textSecondary)
+            .lineLimit(1)
+    }
+
+    private var dialStatePill: some View {
+        let hasActivity = hasAnyActivity
+        let isWorkLead = report.totalWorkMinutes >= report.totalRelaxMinutes
+        return HStack(spacing: 4) {
+            Image(systemName: hasActivity ? (isWorkLead ? "arrow.up.right" : "arrow.down.right") : "clock")
+                .font(.system(size: 11, weight: .bold))
+            Text(hasActivity ? "Active Today" : "Awaiting Activity")
+                .font(BrandTheme.captionFont(size: 13, weight: .semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(hasActivity
+                         ? (isWorkLead ? BrandTheme.workGreen : BrandTheme.alertRed)
+                         : BrandTheme.textSecondary)
+        .fixedSize()
+    }
+
     var body: some View {
         let currentDeg = currentAngleDegrees
         let absDeg = abs(currentDeg)
         let isWork = currentDeg >= 0
         let activeColor = isWork ? BrandTheme.workGreen : BrandTheme.alertRed
         let sweepFrac = min(0.95, max(0.015, absDeg / 360.0))
-        let radius: CGFloat = 86
         let badge = statusBadge
         let durations = simulatedDurations
 
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Daily Ratio")
-                    .font(BrandTheme.captionFont(size: 14, weight: .medium))
-                    .foregroundStyle(BrandTheme.textSecondary)
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(report.totalWorkMinutes + report.totalRelaxMinutes > 0 ? "Active Today" : "Awaiting Activity")
-                        .font(BrandTheme.captionFont(size: 13, weight: .semibold))
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    dialTitle
+                    Spacer(minLength: 8)
+                    dialStatePill
                 }
-                .foregroundStyle(report.totalWorkMinutes >= report.totalRelaxMinutes ? BrandTheme.workGreen : BrandTheme.alertRed)
+                VStack(alignment: .leading, spacing: 6) {
+                    dialTitle
+                    dialStatePill
+                }
             }
 
             GeometryReader { geo in
                 let dialCenter = CGPoint(x: geo.size.width / 2.0, y: geo.size.height / 2.0)
+                // The ring shrinks with the card, so large text pushes the ring
+                // smaller instead of spilling out of the card.
+                let ringDiameter = min(196.0, max(140.0, geo.size.width - 4))
+                let trackDiameter = ringDiameter - 24
+                let radius = trackDiameter / 2.0
 
                 ZStack {
                     Circle()
@@ -347,19 +409,19 @@ private struct DailyRatioDialCard: View {
                             BrandTheme.divider,
                             style: StrokeStyle(lineWidth: 5, dash: [2, 6])
                         )
-                        .frame(width: 196, height: 196)
+                        .frame(width: ringDiameter, height: ringDiameter)
 
                     Capsule()
                         .fill(BrandTheme.textPrimary.opacity(0.45))
                         .frame(width: 3, height: 9)
-                        .offset(y: -86)
+                        .offset(y: -(ringDiameter / 2.0))
 
                     Circle()
                         .stroke(
                             colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07),
                             style: StrokeStyle(lineWidth: 12, lineCap: .round)
                         )
-                        .frame(width: 172, height: 172)
+                        .frame(width: trackDiameter, height: trackDiameter)
 
                     if absDeg > 1.0 {
                         if isWork {
@@ -370,7 +432,7 @@ private struct DailyRatioDialCard: View {
                                     style: StrokeStyle(lineWidth: 12, lineCap: .round)
                                 )
                                 .rotationEffect(.degrees(-90))
-                                .frame(width: 172, height: 172)
+                                .frame(width: trackDiameter, height: trackDiameter)
                         } else {
                             Circle()
                                 .trim(from: 0, to: CGFloat(sweepFrac))
@@ -380,16 +442,64 @@ private struct DailyRatioDialCard: View {
                                 )
                                 .rotationEffect(.degrees(-90))
                                 .scaleEffect(x: -1, y: 1)
-                                .frame(width: 172, height: 172)
+                                .frame(width: trackDiameter, height: trackDiameter)
                         }
                     }
+
+                    if hasAnyActivity {
+                    let scrubGesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("ratioDial"))
+                        .onChanged { val in
+                            let touch = pipTouchAngle(val.location, in: dialCenter)
+                            if !isScrubbing {
+                                isScrubbing = true
+                                scrubAngleDegrees = naturalReportDegrees()
+                                lastTouchAngle = touch
+                                lastHapticDetent = Int(floor(scrubAngleDegrees / 10.0))
+                                HapticManager.prepareDial()
+                                HapticManager.mediumImpact()
+                                hapticGrabTick &+= 1
+                                return
+                            }
+                            guard let last = lastTouchAngle else {
+                                lastTouchAngle = touch
+                                return
+                            }
+                            var delta = touch - last
+                            if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
+                            lastTouchAngle = touch
+
+                            let newAngle = min(330.0, max(-300.0, scrubAngleDegrees + delta))
+                            scrubAngleDegrees = newAngle
+                            let detent = Int(floor(newAngle / 10.0))
+                            if detent != lastHapticDetent {
+                                lastHapticDetent = detent
+                                HapticManager.rigidTick()
+                                hapticDetentTick &+= 1
+                            }
+                        }
+                        .onEnded { _ in
+                            guard isScrubbing else { return }
+                            HapticManager.lightTick()
+                            hapticReleaseTick &+= 1
+                            lastTouchAngle = nil
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
+                                scrubAngleDegrees = naturalReportDegrees()
+                                isScrubbing = false
+                            }
+                        }
+
+                    Circle()
+                        .stroke(Color.white.opacity(0.001), lineWidth: 44)
+                        .frame(width: trackDiameter, height: trackDiameter)
+                        .contentShape(Circle().stroke(lineWidth: 44))
+                        .highPriorityGesture(scrubGesture)
 
                     let pipAngleDeg = isWork ? (-90.0 + currentDeg) : (-90.0 - absDeg)
                     let rad = pipAngleDeg * .pi / 180.0
                     ZStack {
                         Circle()
                             .fill(Color.white.opacity(0.001))
-                            .frame(width: 48, height: 48)
+                            .frame(width: 56, height: 56)
                         Circle()
                             .fill(Color.white)
                             .overlay(Circle().strokeBorder(activeColor, lineWidth: 2))
@@ -397,58 +507,28 @@ private struct DailyRatioDialCard: View {
                     }
                     .contentShape(Circle())
                     .offset(x: radius * CGFloat(cos(rad)), y: radius * CGFloat(sin(rad)))
-                    .highPriorityGesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .named("ratioDial"))
-                            .onChanged { val in
-                                let touch = pipTouchAngle(val.location, in: dialCenter)
-                                if !isScrubbing {
-                                    isScrubbing = true
-                                    scrubAngleDegrees = naturalReportDegrees()
-                                    lastTouchAngle = touch
-                                    lastHapticDetent = Int(scrubAngleDegrees / 12.0)
-                                    HapticManager.mediumImpact()
-                                    return
-                                }
-                                guard let last = lastTouchAngle else {
-                                    lastTouchAngle = touch
-                                    return
-                                }
-                                var delta = touch - last
-                                if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
-                                lastTouchAngle = touch
-
-                                let newAngle = min(330.0, max(-300.0, scrubAngleDegrees + delta))
-                                scrubAngleDegrees = newAngle
-                                let detent = Int(newAngle / 12.0)
-                                if detent != lastHapticDetent {
-                                    lastHapticDetent = detent
-                                    HapticManager.rigidTick()
-                                }
-                            }
-                            .onEnded { _ in
-                                guard isScrubbing else { return }
-                                HapticManager.lightTick()
-                                lastTouchAngle = nil
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
-                                    scrubAngleDegrees = naturalReportDegrees()
-                                    isScrubbing = false
-                                }
-                            }
-                    )
+                    .highPriorityGesture(scrubGesture)
                     .accessibilityElement()
                     .accessibilityLabel("Ratio handle. Drag around the ring to preview the ratio")
                     .accessibilityValue(ratioDisplayString)
+                    }
 
                     VStack(spacing: 4) {
                         Text(ratioDisplayString)
                             .font(BrandTheme.roundedMetricFont(size: 44, weight: .heavy))
                             .foregroundStyle(BrandTheme.textPrimary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.4)
+                            .frame(maxWidth: trackDiameter - 40)
 
                         Text(badge.text)
                             .font(BrandTheme.displayFont(size: 10, weight: .bold))
                             .tracking(1.0)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.7)
                             .foregroundStyle(badge.color)
+                            .frame(maxWidth: trackDiameter - 40)
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -465,6 +545,8 @@ private struct DailyRatioDialCard: View {
                     Text(DurationFormatting.shortHoursMinutes(minutes: durations.work))
                         .font(BrandTheme.roundedMetricFont(size: 17, weight: .bold))
                         .foregroundStyle(isWorkDominant ? BrandTheme.workGreen : BrandTheme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
 
                 Spacer()
@@ -476,6 +558,8 @@ private struct DailyRatioDialCard: View {
                     Text(DurationFormatting.shortHoursMinutes(minutes: durations.relax))
                         .font(BrandTheme.roundedMetricFont(size: 17, weight: .bold))
                         .foregroundStyle(!isWorkDominant ? BrandTheme.alertRed : BrandTheme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
             .padding(.top, 4)
@@ -484,28 +568,46 @@ private struct DailyRatioDialCard: View {
             }
         }
         .telemetryCard(padding: 20, cornerRadius: 26)
+        .sensoryFeedback(.impact(weight: .medium), trigger: hapticGrabTick) { _, _ in HapticManager.isEnabled }
+        .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.8), trigger: hapticDetentTick) { _, _ in HapticManager.isEnabled }
+        .sensoryFeedback(.impact(weight: .light), trigger: hapticReleaseTick) { _, _ in HapticManager.isEnabled }
     }
 }
 
 private extension OverviewScreen {
 
     private var dateSectionRow: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(dateBannerText)
-                    .font(BrandTheme.displayFont(size: 22, weight: .bold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-
-                Text(dateSubtitleText)
-                    .font(BrandTheme.captionFont(size: 13, weight: .regular))
-                    .foregroundStyle(BrandTheme.textSecondary)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center) {
+                dateTextBlock
+                Spacer(minLength: 12)
+                dateChevronPill
             }
-
-            Spacer()
-
-            dateChevronPill
+            VStack(alignment: .leading, spacing: 8) {
+                dateTextBlock
+                HStack {
+                    Spacer(minLength: 0)
+                    dateChevronPill
+                }
+            }
         }
         .padding(.horizontal, 2)
+    }
+
+    private var dateTextBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(dateBannerText)
+                .font(BrandTheme.displayFont(size: 22, weight: .bold))
+                .foregroundStyle(BrandTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+
+            Text(dateSubtitleText)
+                .font(BrandTheme.captionFont(size: 13, weight: .regular))
+                .foregroundStyle(BrandTheme.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
     }
 
     private func activityRhythmCard(report: PeriodReportSummary) -> some View {
@@ -513,26 +615,23 @@ private extension OverviewScreen {
         let targetInfo = targetRemainingText(report: report)
 
         return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.down.right")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Text("Activity Rhythm")
-                        .font(BrandTheme.captionFont(size: 14, weight: .medium))
-                        .foregroundStyle(BrandTheme.textSecondary)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    activityRhythmLabel
+                    Spacer(minLength: 8)
+                    activityRhythmSource
                 }
-
-                Spacer()
-
-                Text("All Devices · Hourly")
-                    .font(BrandTheme.captionFont(size: 13, weight: .regular))
-                    .foregroundStyle(BrandTheme.textSecondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    activityRhythmLabel
+                    activityRhythmSource
+                }
             }
 
             Text(DurationFormatting.shortHoursMinutes(minutes: totalMins))
                 .font(BrandTheme.roundedMetricFont(size: 38, weight: .heavy))
                 .foregroundStyle(BrandTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
 
             activityDescriptionView(report: report)
 
@@ -580,6 +679,25 @@ private extension OverviewScreen {
             }
         }
         .telemetryCard(padding: 20, cornerRadius: 26)
+    }
+
+    private var activityRhythmLabel: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.down.right")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(BrandTheme.textSecondary)
+            Text("Activity Rhythm")
+                .font(BrandTheme.captionFont(size: 14, weight: .medium))
+                .foregroundStyle(BrandTheme.textSecondary)
+                .lineLimit(1)
+        }
+    }
+
+    private var activityRhythmSource: some View {
+        Text("All Devices · Hourly")
+            .font(BrandTheme.captionFont(size: 13, weight: .regular))
+            .foregroundStyle(BrandTheme.textSecondary)
+            .lineLimit(1)
     }
 
     private func activityDescriptionView(report: PeriodReportSummary) -> some View {

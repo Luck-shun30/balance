@@ -35,6 +35,24 @@ public struct ManualAdjustmentsSheet: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: BrandTheme.spacingLG) {
+                        if let undoDesc = store.lastAdjustmentUndoDescription {
+                            HStack(spacing: 10) {
+                                Image(systemName: "arrow.uturn.backward.circle.fill")
+                                    .foregroundStyle(BrandTheme.accentBlue)
+                                Text(undoDesc)
+                                    .font(BrandTheme.captionFont(size: 12, weight: .medium))
+                                    .foregroundStyle(BrandTheme.textPrimary)
+                                    .lineLimit(2)
+                                Spacer(minLength: 6)
+                                Button("Undo") {
+                                    store.undoLastAdjustmentChange()
+                                }
+                                .font(BrandTheme.captionFont(size: 12, weight: .bold))
+                                .foregroundStyle(BrandTheme.accentBlue)
+                            }
+                            .telemetryCard(padding: 12, cornerRadius: 16)
+                        }
+
                         // MARK: - Alarm-Clock Inspired Duration Picker Card
                         timePickerAlarmCard
 
@@ -105,7 +123,7 @@ public struct ManualAdjustmentsSheet: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(isAddition ? "+" : "−")
                     .font(BrandTheme.displayFont(size: 32, weight: .bold))
-                    .foregroundStyle(isAddition ? (selectedClass == .work ? BrandTheme.workGreen : BrandTheme.accentBlue) : BrandTheme.alertRed)
+                    .foregroundStyle(isAddition ? (selectedClass == .work ? BrandTheme.workGreen : BrandTheme.alertRed) : BrandTheme.alertRed)
 
                 Text(DurationFormatting.shortHoursMinutes(minutes: totalDurationMinutes))
                     .font(BrandTheme.roundedMetricFont(size: 46, weight: .heavy))
@@ -267,7 +285,6 @@ public struct ManualAdjustmentsSheet: View {
                     displayedComponents: [.date]
                 )
                 .labelsHidden()
-                .colorScheme(.dark)
             }
             .padding(10)
             .background(

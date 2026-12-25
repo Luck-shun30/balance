@@ -31,9 +31,14 @@ public struct WidgetCompactBucket: Identifiable, Codable, Equatable, Sendable {
 public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var version: Int
     public var lastUpdatedAt: Date?
+    public var dataSource: String
     public var todayDateLabel: String
     public var workMinutes: Int
     public var relaxMinutes: Int
+    public var rawWorkMinutes: Int
+    public var rawRelaxMinutes: Int
+    public var manualWorkAdjustmentMinutes: Int
+    public var manualRelaxAdjustmentMinutes: Int
     public var unclassifiedMinutes: Int
     public var ratioFormatted: String
     public var privacyMode: WidgetPrivacyMode
@@ -49,9 +54,14 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public init(
         version: Int = 1,
         lastUpdatedAt: Date? = Date(),
+        dataSource: String = "liveScreenTime",
         todayDateLabel: String = "Today",
         workMinutes: Int = 144,
         relaxMinutes: Int = 60,
+        rawWorkMinutes: Int? = nil,
+        rawRelaxMinutes: Int? = nil,
+        manualWorkAdjustmentMinutes: Int = 0,
+        manualRelaxAdjustmentMinutes: Int = 0,
         unclassifiedMinutes: Int = 18,
         ratioFormatted: String = "2.4 : 1",
         privacyMode: WidgetPrivacyMode = .full,
@@ -66,9 +76,14 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     ) {
         self.version = version
         self.lastUpdatedAt = lastUpdatedAt
+        self.dataSource = dataSource
         self.todayDateLabel = todayDateLabel
         self.workMinutes = workMinutes
         self.relaxMinutes = relaxMinutes
+        self.manualWorkAdjustmentMinutes = manualWorkAdjustmentMinutes
+        self.manualRelaxAdjustmentMinutes = manualRelaxAdjustmentMinutes
+        self.rawWorkMinutes = rawWorkMinutes ?? max(0, workMinutes - manualWorkAdjustmentMinutes)
+        self.rawRelaxMinutes = rawRelaxMinutes ?? max(0, relaxMinutes - manualRelaxAdjustmentMinutes)
         self.unclassifiedMinutes = unclassifiedMinutes
         self.ratioFormatted = ratioFormatted
         self.privacyMode = privacyMode
@@ -119,19 +134,27 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         ]
     )
 
-    /// Stale at render time: a snapshot written on an earlier day is not today's ratio,
-    /// even before the app has a chance to rewrite it.
+    /// Stale at render time using the shared calendar-day freshness rule.
     public var showsStaleBadge: Bool {
         guard workMinutes + relaxMinutes > 0 else { return false }
-        if isStale { return true }
-        guard let lastUpdatedAt else { return false }
-        return !Calendar.current.isDateInToday(lastUpdatedAt)
+        return DataFreshness.isStale(
+            lastUpdatedAt: lastUpdatedAt,
+            explicitlyStale: isStale,
+            now: Date(),
+            calendar: .current
+        )
     }
 
     /// Empty state used until the app writes its first snapshot.
     public static let empty = WidgetSnapshot(
+        lastUpdatedAt: nil,
+        dataSource: "liveScreenTime",
         workMinutes: 0,
         relaxMinutes: 0,
+        rawWorkMinutes: 0,
+        rawRelaxMinutes: 0,
+        manualWorkAdjustmentMinutes: 0,
+        manualRelaxAdjustmentMinutes: 0,
         unclassifiedMinutes: 0,
         ratioFormatted: "—",
         goalHeadline: nil,
@@ -144,9 +167,18 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.version = (try? container.decode(Int.self, forKey: .version)) ?? 1
         self.lastUpdatedAt = try? container.decode(Date.self, forKey: .lastUpdatedAt)
+        self.dataSource = (try? container.decode(String.self, forKey: .dataSource)) ?? "liveScreenTime"
         self.todayDateLabel = (try? container.decode(String.self, forKey: .todayDateLabel)) ?? "Today"
-        self.workMinutes = (try? container.decode(Int.self, forKey: .workMinutes)) ?? 0
-        self.relaxMinutes = (try? container.decode(Int.self, forKey: .relaxMinutes)) ?? 0
+        let decodedWork = (try? container.decode(Int.self, forKey: .workMinutes)) ?? 0
+        let decodedRelax = (try? container.decode(Int.self, forKey: .relaxMinutes)) ?? 0
+        let decodedManualWork = (try? container.decode(Int.self, forKey: .manualWorkAdjustmentMinutes)) ?? 0
+        let decodedManualRelax = (try? container.decode(Int.self, forKey: .manualRelaxAdjustmentMinutes)) ?? 0
+        self.workMinutes = decodedWork
+        self.relaxMinutes = decodedRelax
+        self.manualWorkAdjustmentMinutes = decodedManualWork
+        self.manualRelaxAdjustmentMinutes = decodedManualRelax
+        self.rawWorkMinutes = (try? container.decode(Int.self, forKey: .rawWorkMinutes)) ?? max(0, decodedWork - decodedManualWork)
+        self.rawRelaxMinutes = (try? container.decode(Int.self, forKey: .rawRelaxMinutes)) ?? max(0, decodedRelax - decodedManualRelax)
         self.unclassifiedMinutes = (try? container.decode(Int.self, forKey: .unclassifiedMinutes)) ?? 0
         self.ratioFormatted = (try? container.decode(String.self, forKey: .ratioFormatted)) ?? "—"
         self.privacyMode = (try? container.decode(WidgetPrivacyMode.self, forKey: .privacyMode)) ?? .full
@@ -163,9 +195,14 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case version
         case lastUpdatedAt
+        case dataSource
         case todayDateLabel
         case workMinutes
         case relaxMinutes
+        case rawWorkMinutes
+        case rawRelaxMinutes
+        case manualWorkAdjustmentMinutes
+        case manualRelaxAdjustmentMinutes
         case unclassifiedMinutes
         case ratioFormatted
         case privacyMode
@@ -232,25 +269,4 @@ public enum WidgetBridgeStore {
     }
 }
 
-public enum DurationFormatting {
-    public static func shortHoursMinutes(minutes: Int) -> String {
-        let absMins = abs(minutes)
-        let hrs = absMins / 60
-        let rem = absMins % 60
-        if hrs == 0 { return "\(rem)m" }
-        if rem == 0 { return "\(hrs)h" }
-        return "\(hrs)h \(rem)m"
-    }
-}
 
-public enum WidgetTheme {
-    public static let midnight = Color.black
-    public static let raised = Color(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0)
-    public static let workGreen = Color(red: 48.0 / 255.0, green: 209.0 / 255.0, blue: 88.0 / 255.0)
-    /// Relax stays neutral. Red is reserved for a goal warning, same as the app.
-    public static let relaxNeutral = Color(red: 142.0 / 255.0, green: 142.0 / 255.0, blue: 147.0 / 255.0)
-    public static let textPrimary = Color.white
-    public static let textSecondary = Color(red: 160.0 / 255.0, green: 165.0 / 255.0, blue: 175.0 / 255.0)
-    public static let cardBorder = Color.white.opacity(0.12)
-    public static let alertRed = Color(red: 255.0 / 255.0, green: 69.0 / 255.0, blue: 58.0 / 255.0)
-}

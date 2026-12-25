@@ -312,7 +312,7 @@ public struct ScreenTimeSetupView: View {
 
                 Spacer()
 
-                Text(isAuthorized ? "LIVE SCREEN TIME DATA" : "ACCESS REQUIRED FOR LIVE DATA")
+                Text(isAuthorized ? "IPHONE MONITOR + MANUAL" : "ACCESS REQUIRED FOR LIVE DATA")
                     .font(BrandTheme.telemetryFont(size: 10, weight: .bold))
                     .foregroundStyle(isAuthorized ? BrandTheme.workGreen : BrandTheme.alertRed)
             }

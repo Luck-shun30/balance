@@ -12,9 +12,9 @@ public struct SettingsScreen: View {
     public var onOpenManualAdjustments: () -> Void
 
     @State private var showDeleteAllConfirmation: Bool = false
-    @State private var showWidgetPreviewSheet: Bool = false
+    @State private var showWidgetPreviewSheet: Bool = ProcessInfo.processInfo.arguments.contains("--widget-preview")
     @State private var showScreenTimeSheet: Bool = false
-    @State private var tactileHapticsEnabled: Bool = true
+    @State private var showOnboardingReplay: Bool = false
 
     public init(
         onOpenAppClassification: @escaping () -> Void,
@@ -42,7 +42,7 @@ public struct SettingsScreen: View {
 
                     Button {
                         HapticManager.selection()
-                        store.restartOnboarding()
+                        showOnboardingReplay = true
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "sparkles")
@@ -137,7 +137,17 @@ public struct SettingsScreen: View {
 
                     Divider().overlay(BrandTheme.divider)
 
-                    Toggle(isOn: $tactileHapticsEnabled) {
+                    Toggle(isOn: Binding(
+                        get: { store.preferences.hapticsEnabled },
+                        set: { newValue in
+                            store.preferences.hapticsEnabled = newValue
+                            HapticManager.isEnabled = newValue
+                            store.persistAndSync()
+                            if newValue {
+                                HapticManager.rigidTick()
+                            }
+                        }
+                    )) {
                         HStack(spacing: 12) {
                             Image(systemName: "waveform")
                                 .font(.system(size: 15, weight: .bold))
@@ -150,9 +160,6 @@ public struct SettingsScreen: View {
                         }
                     }
                     .tint(BrandTheme.accentBlue)
-                    .onChange(of: tactileHapticsEnabled) { _, _ in
-                        HapticManager.rigidTick()
-                    }
                 }
                 .telemetryCard(padding: 16, cornerRadius: 18)
 
@@ -174,11 +181,10 @@ public struct SettingsScreen: View {
                 .buttonStyle(PressStyle())
                 .telemetryCard(padding: 0, cornerRadius: 18)
 
-                Spacer(minLength: 88)
             }
             .padding(.horizontal, BrandTheme.screenGutter)
         }
-        .contentMargins(.bottom, 96, for: .scrollContent)
+        .contentMargins(.bottom, BrandTheme.tabBarContentInset, for: .scrollContent)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.large)
         .background(BrandTheme.canvasMidnight.ignoresSafeArea())
@@ -195,6 +201,11 @@ public struct SettingsScreen: View {
         }
         .sheet(isPresented: $showScreenTimeSheet) {
             ScreenTimeSetupView()
+                .environmentObject(store)
+                .environmentObject(screenTimeService)
+        }
+        .fullScreenCover(isPresented: $showOnboardingReplay) {
+            OnboardingFlowView(isReplay: true, onDismiss: { showOnboardingReplay = false })
                 .environmentObject(store)
                 .environmentObject(screenTimeService)
         }

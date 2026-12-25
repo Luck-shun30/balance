@@ -1,3 +1,4 @@
+import AudioToolbox
 import CryptoKit
 import DeviceActivity
 import ExtensionKit
@@ -83,6 +84,7 @@ struct ReportActivityRow: Identifiable, Hashable {
     let id: String
     let stableKey: String
     let displayTitleHint: String
+    let displayTitleOverride: String?
     let payload: ReportTokenPayload
     let role: ReportItemRole
     let deviceLabel: String
@@ -172,17 +174,41 @@ enum ReportActivityAggregator {
         let rows: [ReportActivityRow]
     }
 
+    static func looksLikeBundleIdentifier(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.contains("."), !trimmed.contains(" ") else { return false }
+        let parts = trimmed.split(separator: ".").map { $0.lowercased() }
+        guard parts.count >= 3 else { return false }
+        let reverseDNSPrefixes: Set<String> = [
+            "com", "org", "net", "io", "app", "dev", "co", "me", "ai",
+            "edu", "gov", "us", "uk", "de", "jp", "cn", "tv", "gg", "xyz", "apple"
+        ]
+        return reverseDNSPrefixes.contains(parts[0])
+    }
+
     static func humanizeIdentifier(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.contains("."), !trimmed.contains(" ") else { return trimmed }
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("com.nvidia.gfnpc") {
+            return "GeForce NOW"
+        }
         let parts = trimmed.split(separator: ".").map(String.init)
         guard parts.count >= 3 else { return trimmed }
-        let genericSuffixes: Set<String> = ["app", "mac", "ios", "client", "helper", "mall", "desktop", "launcher"]
+        let genericSuffixes: Set<String> = [
+            "app", "mac", "ios", "client", "helper", "mall", "desktop", "launcher", "macos"
+        ]
         if let last = parts.last, !genericSuffixes.contains(last.lowercased()) {
             return last.prefix(1).uppercased() + last.dropFirst()
         }
-        let vendor = parts.count >= 2 ? parts[1] : parts[0]
-        let product = parts.count >= 3 ? parts[2] : (parts.last ?? trimmed)
+        let vendor = parts[1]
+        if parts.count == 3 {
+            return vendor.prefix(1).uppercased() + vendor.dropFirst()
+        }
+        let product = parts[2]
+        if genericSuffixes.contains(product.lowercased()) || product.lowercased() == vendor.lowercased() {
+            return vendor.prefix(1).uppercased() + vendor.dropFirst()
+        }
         return "\(vendor.prefix(1).uppercased() + vendor.dropFirst()) \(product.prefix(1).uppercased() + product.dropFirst())"
     }
 
@@ -243,6 +269,7 @@ enum ReportActivityAggregator {
         struct AggregatedEntry {
             let stableKey: String
             let displayTitleHint: String
+            let displayTitleOverride: String?
             let payload: ReportTokenPayload
             let role: ReportItemRole
             let deviceLabel: String
@@ -263,6 +290,7 @@ enum ReportActivityAggregator {
             mapKey: String,
             stableKey: String,
             displayTitleHint: String,
+            displayTitleOverride: String? = nil,
             payload: ReportTokenPayload,
             role: ReportItemRole,
             deviceLabel: String,
@@ -304,6 +332,7 @@ enum ReportActivityAggregator {
                 entriesByKey[mapKey] = AggregatedEntry(
                     stableKey: stableKey,
                     displayTitleHint: displayTitleHint,
+                    displayTitleOverride: displayTitleOverride,
                     payload: payload,
                     role: role,
                     deviceLabel: deviceLabel,
@@ -348,9 +377,29 @@ enum ReportActivityAggregator {
 
                         let appName = appActivity.application.localizedDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines)
                         let bundleID = appActivity.application.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let rawHint = (appName?.isEmpty == false ? appName! : nil)
+                        let cleanAppName: String? = {
+                            guard let appName, !appName.isEmpty else { return nil }
+                            return looksLikeBundleIdentifier(appName) ? humanizeIdentifier(appName) : appName
+                        }()
+                        let rawHint = cleanAppName
                             ?? (bundleID?.isEmpty == false ? humanizeIdentifier(bundleID!) : nil)
                             ?? (catName?.isEmpty == false ? "\(catName!) (\(deviceLabel))" : "\(deviceLabel) App")
+
+                        let titleOverride: String? = {
+                            if let appName, !appName.isEmpty, looksLikeBundleIdentifier(appName) {
+                                return humanizeIdentifier(appName)
+                            }
+                            if (appName == nil || appName?.isEmpty == true), let bundleID, !bundleID.isEmpty {
+                                return humanizeIdentifier(bundleID)
+                            }
+                            // Synced macOS/iPad tokens not installed on this iPhone often render blank in Label(token).
+                            if (appName == nil || appName?.isEmpty == true),
+                               (bundleID == nil || bundleID?.isEmpty == true),
+                               deviceSymbol != "iphone" {
+                                return rawHint
+                            }
+                            return nil
+                        }()
 
                         let payload: ReportTokenPayload
                         let sKey: String
@@ -380,6 +429,7 @@ enum ReportActivityAggregator {
                             mapKey: "\(sKey).\(deviceLabel)",
                             stableKey: sKey,
                             displayTitleHint: rawHint,
+                            displayTitleOverride: titleOverride,
                             payload: payload,
                             role: role,
                             deviceLabel: deviceLabel,
@@ -398,6 +448,15 @@ enum ReportActivityAggregator {
 
                         let domainName = webActivity.webDomain.domain?.trimmingCharacters(in: .whitespacesAndNewlines)
                         let resolvedDomain = (domainName?.isEmpty == false ? domainName! : nil) ?? "Website (\(deviceLabel))"
+                        let webTitleOverride: String? = {
+                            if let domainName, !domainName.isEmpty {
+                                return domainName
+                            }
+                            if deviceSymbol != "iphone" {
+                                return resolvedDomain
+                            }
+                            return nil
+                        }()
 
                         let payload: ReportTokenPayload
                         let sKey: String
@@ -427,6 +486,7 @@ enum ReportActivityAggregator {
                             mapKey: "\(sKey).\(deviceLabel)",
                             stableKey: sKey,
                             displayTitleHint: resolvedDomain,
+                            displayTitleOverride: webTitleOverride,
                             payload: payload,
                             role: role,
                             deviceLabel: deviceLabel,
@@ -468,6 +528,7 @@ enum ReportActivityAggregator {
                     id: key,
                     stableKey: value.stableKey,
                     displayTitleHint: value.displayTitleHint,
+                    displayTitleOverride: value.displayTitleOverride,
                     payload: value.payload,
                     role: value.role,
                     deviceLabel: value.deviceLabel,
@@ -678,20 +739,54 @@ enum ReportActivityAggregator {
     }
 
     @ViewBuilder
-    static func tokenLabel(_ payload: ReportTokenPayload) -> some View {
+    static func tokenLabel(_ payload: ReportTokenPayload, titleOverride: String? = nil) -> some View {
         switch payload {
         case .app(let token):
-            Label(token)
-                .labelStyle(.titleAndIcon)
+            if let titleOverride, !titleOverride.isEmpty {
+                HStack(spacing: 12) {
+                    Label(token)
+                        .labelStyle(.iconOnly)
+                    Text(titleOverride)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(ReportBrandTheme.textPrimary)
+                }
+            } else {
+                Label(token)
+                    .labelStyle(.titleAndIcon)
+            }
         case .webDomain(let token):
-            Label(token)
-                .labelStyle(.titleAndIcon)
+            if let titleOverride, !titleOverride.isEmpty {
+                HStack(spacing: 12) {
+                    Label(token)
+                        .labelStyle(.iconOnly)
+                    Text(titleOverride)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(ReportBrandTheme.textPrimary)
+                }
+            } else {
+                Label(token)
+                    .labelStyle(.titleAndIcon)
+            }
         case .externalApp(let name, let symbol):
-            Label(name, systemImage: symbol)
-                .labelStyle(.titleAndIcon)
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(ReportBrandTheme.textSecondary)
+                    .frame(width: 28, height: 28)
+                Text(name)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(ReportBrandTheme.textPrimary)
+            }
         case .externalWeb(let domain):
-            Label(domain, systemImage: "globe")
-                .labelStyle(.titleAndIcon)
+            HStack(spacing: 12) {
+                Image(systemName: "globe")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(ReportBrandTheme.textSecondary)
+                    .frame(width: 28, height: 28)
+                Text(domain)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(ReportBrandTheme.textPrimary)
+            }
         }
     }
 }
@@ -755,286 +850,199 @@ struct AppRoleNativeBottomSheet: View {
     let tabBarClearance: CGFloat
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 0) {
-            sheetHeader
-            modePicker
-
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 14) {
-                    identityCard
-
-                    if tab == .classify {
-                        classifyCard
-                    } else {
-                        splitCard
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                .padding(.bottom, 28)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .contentMargins(.bottom, 28, for: .scrollContent)
-            }
-            .background(ReportBrandTheme.canvasMidnight)
-
-            // Transparent strip: the tab bar sits here and never on the card.
-            Color.clear.frame(height: tabBarClearance)
-        }
-        .clipShape(
-            UnevenRoundedRectangle(topLeadingRadius: 38, topTrailingRadius: 38, style: .continuous)
-        )
-        .presentationBackground(.clear)
-        .presentationDetents([.height((tab == .split ? 560 : 470) + tabBarClearance)])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(38)
-    }
-
-    /// The grabber dismisses the sheet. No Done button, so the title stays centered.
-    private var sheetHeader: some View {
-        Text(tab == .classify ? "Classify Activity" : "Split Time")
-            .font(ReportBrandTheme.displayFont(size: 18, weight: .bold))
-            .foregroundStyle(ReportBrandTheme.textPrimary)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 20)
-            .padding(.top, 22)
-            .padding(.bottom, 16)
-    }
-
-    private var modePicker: some View {
-        Picker("Mode", selection: $tab) {
-            ForEach(SheetTab.allCases) { item in
-                Text(item.rawValue).tag(item)
-            }
-        }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, 20)
-    }
-
-    private var identityCard: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                ReportActivityAggregator.tokenLabel(row.payload)
-                    .lineLimit(1)
-
-                Spacer(minLength: 8)
-
-                Text(ReportActivityAggregator.formatDuration(displayDurationSeconds))
-                    .font(ReportBrandTheme.roundedMetricFont(size: 15, weight: .bold))
-                    .foregroundStyle(ReportBrandTheme.textSecondary)
-                    .monospacedDigit()
-            }
-            .padding(14)
-
-            Divider().overlay(ReportBrandTheme.divider)
-
-            HStack {
-                Text("Counts as")
-                    .font(ReportBrandTheme.captionFont(size: 13, weight: .regular))
-                    .foregroundStyle(ReportBrandTheme.textSecondary)
-
-                Spacer()
-
-                Text(selectedRole.rawValue)
-                    .font(ReportBrandTheme.captionFont(size: 13, weight: .semibold))
-                    .foregroundStyle(selectedRole.tintColor)
-            }
-            .padding(14)
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(ReportBrandTheme.surfaceGraphite)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(ReportBrandTheme.cardBorder, lineWidth: 0.5)
-        )
-    }
-
-    private var classifyCard: some View {
-        VStack(spacing: 0) {
-            ForEach(ReportItemRole.allCases) { option in
-                Button {
-                    selectedRole = option
-                    onSelectRole(option)
-                    ReportHaptics.tick(.light)
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: option.symbolName)
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(option.tintColor)
-                            .frame(width: 26, height: 26)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(option.tintColor.opacity(0.14))
-                            )
-
-                        Text(option.rawValue)
-                            .font(ReportBrandTheme.displayFont(size: 15, weight: .semibold))
-                            .foregroundStyle(ReportBrandTheme.textPrimary)
-
-                        Spacer(minLength: 4)
-
-                        if option == selectedRole {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(ReportBrandTheme.accentBlue)
+        NavigationStack {
+            List {
+                Section {
+                    Picker("Mode", selection: $tab) {
+                        ForEach(SheetTab.allCases) { item in
+                            Text(item.rawValue).tag(item)
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if option != ReportItemRole.allCases.last {
-                    Divider()
-                        .overlay(ReportBrandTheme.divider)
-                        .padding(.leading, 52)
-                }
-            }
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(ReportBrandTheme.surfaceGraphite)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(ReportBrandTheme.cardBorder, lineWidth: 0.5)
-        )
-    }
-
-    private var splitCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("WORK")
-                        .font(ReportBrandTheme.telemetryFont(size: 10, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(ReportBrandTheme.workGreen)
-                    Text(ReportActivityAggregator.formatMinutes(workMinutes))
-                        .font(ReportBrandTheme.roundedMetricFont(size: 22, weight: .bold))
-                        .foregroundStyle(ReportBrandTheme.workGreen)
+                    .pickerStyle(.segmented)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowBackground(Color.clear)
                 }
 
-                Spacer()
+                Section {
+                    HStack(spacing: 12) {
+                        ReportActivityAggregator.tokenLabel(row.payload, titleOverride: row.displayTitleOverride)
+                            .lineLimit(1)
 
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("RELAX")
-                        .font(ReportBrandTheme.telemetryFont(size: 10, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(ReportBrandTheme.alertRed)
-                    Text(ReportActivityAggregator.formatMinutes(relaxMinutes))
-                        .font(ReportBrandTheme.roundedMetricFont(size: 22, weight: .bold))
-                        .foregroundStyle(ReportBrandTheme.alertRed)
-                }
-            }
+                        Spacer(minLength: 8)
 
-            GeometryReader { geo in
-                let width = max(1, geo.size.width)
-                let splitX = width * CGFloat(workPercent / 100.0)
-
-                ZStack(alignment: .leading) {
-                    HStack(spacing: 0) {
-                        Rectangle()
-                            .fill(ReportBrandTheme.workGreen)
-                            .frame(width: max(0, splitX))
-                        Rectangle()
-                            .fill(ReportBrandTheme.alertRed)
+                        Text(ReportActivityAggregator.formatDuration(displayDurationSeconds))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
                     }
-                    .clipShape(Capsule())
 
-                    Circle()
-                        .fill(Color.white)
-                        .overlay(Circle().strokeBorder(Color.black.opacity(0.15), lineWidth: 0.5))
-                        .frame(width: 26, height: 26)
-                        .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-                        .offset(x: min(max(0, splitX - 13), width - 26))
+                    LabeledContent("Counts as") {
+                        Text(selectedRole.rawValue)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(selectedRole.tintColor)
+                    }
                 }
-                .frame(height: 30)
-                .contentShape(Rectangle())
-                // High priority: the sheet's ScrollView must not take the drag.
-                .highPriorityGesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let pct = min(100.0, max(0.0, Double(value.location.x / width) * 100.0))
-                            workPercent = pct
-                            let step = Int(pct / 10.0)
-                            if step != lastHapticStep {
-                                lastHapticStep = step
+
+                if tab == .classify {
+                    Section {
+                        ForEach(ReportItemRole.allCases) { option in
+                            Button {
+                                selectedRole = option
+                                onSelectRole(option)
+                                ReportHaptics.tick(.light)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: option.symbolName)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(option.tintColor)
+                                        .frame(width: 26, height: 26)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                                .fill(option.tintColor.opacity(0.14))
+                                        )
+
+                                    Text(option.rawValue)
+                                        .font(.body)
+                                        .foregroundStyle(.primary)
+
+                                    Spacer(minLength: 4)
+
+                                    if option == selectedRole {
+                                        Image(systemName: "checkmark")
+                                            .font(.body.weight(.semibold))
+                                            .foregroundStyle(.tint)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } else {
+                    Section {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack(alignment: .firstTextBaseline) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("WORK")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(ReportBrandTheme.workGreen)
+                                    Text(ReportActivityAggregator.formatMinutes(workMinutes))
+                                        .font(.title3.weight(.bold))
+                                        .foregroundStyle(ReportBrandTheme.workGreen)
+                                        .monospacedDigit()
+                                }
+
+                                Spacer()
+
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text("RELAX")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(ReportBrandTheme.alertRed)
+                                    Text(ReportActivityAggregator.formatMinutes(relaxMinutes))
+                                        .font(.title3.weight(.bold))
+                                        .foregroundStyle(ReportBrandTheme.alertRed)
+                                        .monospacedDigit()
+                                }
+                            }
+
+                            Slider(
+                                value: Binding(
+                                    get: { workPercent },
+                                    set: { newVal in
+                                        workPercent = newVal
+                                        let step = Int(newVal / 10.0)
+                                        if step != lastHapticStep {
+                                            lastHapticStep = step
+                                            ReportHaptics.tick(.light)
+                                        }
+                                    }
+                                ),
+                                in: 0...100,
+                                step: 1,
+                                onEditingChanged: { editing in
+                                    if !editing {
+                                        onSplitChange(workPercent)
+                                        ReportHaptics.tick(.light)
+                                    }
+                                }
+                            )
+                            .tint(ReportBrandTheme.workGreen)
+                            .accessibilityLabel("Work and relax split")
+                            .accessibilityIdentifier("Work and relax split")
+                            .accessibilityValue("\(Int(workPercent.rounded())) percent work")
+
+                            Text("Slide to set how much of \(ReportActivityAggregator.formatDuration(displayDurationSeconds)) counts as work (left) or relax (right).")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+
+                        HStack {
+                            Button("Use app category") {
+                                onSplitChange(nil)
+                                switch selectedRole {
+                                case .work: workPercent = 100
+                                case .relax: workPercent = 0
+                                case .unclassified: workPercent = 50
+                                }
                                 ReportHaptics.tick(.light)
                             }
+
+                            Spacer()
+
+                            Text("\(Int(workPercent.rounded()))% work")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
                         }
-                        .onEnded { _ in
-                            onSplitChange(workPercent)
-                            ReportHaptics.tick(.light)
-                        }
-                )
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Work and relax split")
-                .accessibilityValue("\(Int(workPercent.rounded())) percent work")
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: workPercent = min(100, workPercent + 5)
-                    case .decrement: workPercent = max(0, workPercent - 5)
-                    @unknown default: break
                     }
-                    onSplitChange(workPercent)
                 }
             }
-            .frame(height: 30)
-
-            Text("Drag the handle to set how much of \(ReportActivityAggregator.formatDuration(displayDurationSeconds)) counts as work (left) or relax (right).")
-                .font(ReportBrandTheme.captionFont(size: 12, weight: .regular))
-                .foregroundStyle(ReportBrandTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Divider().overlay(ReportBrandTheme.divider)
-
-            HStack {
-                Button {
-                    onSplitChange(nil)
-                    switch selectedRole {
-                    case .work: workPercent = 100
-                    case .relax: workPercent = 0
-                    case .unclassified: workPercent = 50
-                    }
-                    ReportHaptics.tick(.light)
-                } label: {
-                    Text("Use app category")
-                        .font(ReportBrandTheme.captionFont(size: 13, weight: .semibold))
-                        .foregroundStyle(ReportBrandTheme.accentBlue)
-                }
-                .buttonStyle(.plain)
-
-                Spacer()
-
-                Text("\(Int(workPercent.rounded()))% work")
-                    .font(ReportBrandTheme.telemetryFont(size: 12, weight: .semibold))
-                    .foregroundStyle(ReportBrandTheme.textSecondary)
-            }
+            .listStyle(.insetGrouped)
+            .listSectionSpacing(.compact)
+            .scrollBounceBehavior(.basedOnSize)
+            .contentMargins(.top, 4, for: .scrollContent)
+            .contentMargins(.bottom, tabBarClearance, for: .scrollContent)
+            .navigationTitle(tab == .classify ? "Classify Activity" : "Split Time")
+            .navigationBarTitleDisplayMode(.inline)
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(ReportBrandTheme.surfaceGraphite)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(ReportBrandTheme.cardBorder, lineWidth: 0.5)
-        )
+        .presentationDetents([.height((tab == .split ? 520 : 490) + tabBarClearance), .large])
+        .presentationDragIndicator(.visible)
     }
 }
 
 // MARK: - Haptics inside the report extension
 
+@MainActor
 private enum ReportHaptics {
-    static func tick(_ style: UIImpactFeedbackGenerator.FeedbackStyle) {
-        Task { @MainActor in
-            let generator = UIImpactFeedbackGenerator(style: style)
-            generator.prepare()
-            generator.impactOccurred()
+    private static let lightGenerator = UIImpactFeedbackGenerator(style: .light)
+    private static let mediumGenerator = UIImpactFeedbackGenerator(style: .medium)
+    private static let rigidGenerator = UIImpactFeedbackGenerator(style: .rigid)
+
+    static func prepareAll() {
+        lightGenerator.prepare()
+        mediumGenerator.prepare()
+        rigidGenerator.prepare()
+    }
+
+    static func tick(_ style: UIImpactFeedbackGenerator.FeedbackStyle, enabled: Bool = true) {
+        guard enabled else { return }
+        switch style {
+        case .rigid:
+            ReportHapticBridge.post(.detent)
+            AudioServicesPlaySystemSound(1519)
+            rigidGenerator.impactOccurred(intensity: 0.8)
+            rigidGenerator.prepare()
+        case .medium:
+            ReportHapticBridge.post(.grab)
+            AudioServicesPlaySystemSound(1520)
+            mediumGenerator.impactOccurred()
+            mediumGenerator.prepare()
+        default:
+            ReportHapticBridge.post(.release)
+            AudioServicesPlaySystemSound(1519)
+            lightGenerator.impactOccurred(intensity: 0.65)
+            lightGenerator.prepare()
         }
     }
 }
@@ -1182,7 +1190,7 @@ struct DailyBalanceReportView: View {
 
     private var totalOtherSeconds: TimeInterval {
         dayRows
-            .filter { effectiveRole(for: $0) == .unclassified }
+            .filter { effectiveRole(for: $0) == .unclassified && workSplitPercent(for: $0) == nil }
             .reduce(0.0) { $0 + dayDurationSeconds(for: $1) }
     }
 
@@ -1237,6 +1245,12 @@ struct DailyBalanceReportView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(ReportBrandTheme.canvasMidnight.ignoresSafeArea())
+        .onChange(of: navPath.isEmpty) { _, isEmpty in
+            ReportSubpageBridge.post(pushed: !isEmpty)
+        }
+        .onDisappear {
+            ReportSubpageBridge.post(pushed: false)
+        }
         .dismissReportSheetWhenRequested(editingRow: $editingRow)
         .sheet(item: $editingRow) { row in
             AppRoleNativeBottomSheet(
@@ -1286,7 +1300,8 @@ struct DailyBalanceReportView: View {
                 ReportDailyRatioDialCard(
                     workMinutes: workMins,
                     relaxMinutes: relaxMins,
-                    deviceCount: max(1, configuration.deviceNames.count)
+                    deviceCount: max(1, configuration.deviceNames.count),
+                    hapticsEnabled: configuration.hostConfig.hapticsEnabled ?? true
                 )
 
                 // 2. Date Selector Row with < and > Buttons (Disappears cleanly when "View All" is opened!)
@@ -1469,10 +1484,7 @@ struct DailyBalanceReportView: View {
 
                 Spacer()
 
-                Text("\(filteredRows.count) items")
-                    .font(ReportBrandTheme.telemetryFont(size: 11, weight: .semibold))
-                    .foregroundStyle(ReportBrandTheme.textSecondary)
-                    .frame(minWidth: 52, alignment: .trailing)
+                Color.clear.frame(width: 52, height: 1)
             }
             .padding(.horizontal, ReportBrandTheme.screenGutter)
             .padding(.top, 4)
@@ -1500,9 +1512,17 @@ struct DailyBalanceReportView: View {
 
     private var standaloneFullReportBody: some View {
         let activeRows = deviceFilteredRows
-        let workSec = activeRows.filter { effectiveRole(for: $0) == .work }.reduce(0.0) { $0 + dayDurationSeconds(for: $1) }
-        let relaxSec = activeRows.filter { effectiveRole(for: $0) == .relax }.reduce(0.0) { $0 + dayDurationSeconds(for: $1) }
-        let otherSec = activeRows.filter { effectiveRole(for: $0) == .unclassified }.reduce(0.0) { $0 + dayDurationSeconds(for: $1) }
+        let adj = selectedDeviceName == nil ? dayAdjustment : SharedDayAdjustment()
+        let splitTotals = SplitSurfaceMath.dialTotals(
+            activeRows.map { splitEntry(for: $0, seconds: dayDurationSeconds(for: $0)) },
+            adjustmentWorkSeconds: Double(adj.workSeconds),
+            adjustmentRelaxSeconds: Double(adj.relaxSeconds)
+        )
+        let workSec = splitTotals.work
+        let relaxSec = splitTotals.relax
+        let otherSec = activeRows
+            .filter { effectiveRole(for: $0) == .unclassified && workSplitPercent(for: $0) == nil }
+            .reduce(0.0) { $0 + dayDurationSeconds(for: $1) }
 
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
@@ -1755,8 +1775,7 @@ struct DailyBalanceReportView: View {
         let pickups = dayPickups(for: row)
 
         return HStack(alignment: .center, spacing: 10) {
-            ReportActivityAggregator.tokenLabel(row.payload)
-                .font(ReportBrandTheme.displayFont(size: 15, weight: .medium))
+            ReportActivityAggregator.tokenLabel(row.payload, titleOverride: row.displayTitleOverride)
                 .foregroundStyle(ReportBrandTheme.textPrimary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1795,11 +1814,15 @@ struct ReportDailyRatioDialCard: View {
     let workMinutes: Int
     let relaxMinutes: Int
     let deviceCount: Int
+    var hapticsEnabled: Bool = true
 
     @State private var isScrubbing: Bool = false
     @State private var scrubAngleDegrees: Double = 0.0
     @State private var lastTouchAngle: Double? = nil
     @State private var lastHapticDetent: Int = 0
+    @State private var hapticGrabTick: Int = 0
+    @State private var hapticDetentTick: Int = 0
+    @State private var hapticReleaseTick: Int = 0
 
     private func naturalDegrees() -> Double {
         let total = workMinutes + relaxMinutes
@@ -1834,16 +1857,26 @@ struct ReportDailyRatioDialCard: View {
     }
 
     private var statusBadge: (text: String, color: Color) {
+        // No data must never read as a 1:1 day.
+        if workMinutes + relaxMinutes <= 0 {
+            return ("NO ACTIVITY YET", ReportBrandTheme.textSecondary)
+        }
+        if relaxMinutes <= 0 {
+            return ("NO RELAX TIME YET", ReportBrandTheme.textSecondary)
+        }
+        if workMinutes <= 0 {
+            return ("NO WORK TIME YET", ReportBrandTheme.textSecondary)
+        }
         let angle = currentAngleDegrees
         let isWork = angle >= 0
         let color = isWork ? ReportBrandTheme.workGreen : ReportBrandTheme.alertRed
-        if abs(angle) < 2.0 {
-            return ("1:1 EQUILIBRIUM", ReportBrandTheme.textPrimary.opacity(0.8))
-        }
         if isScrubbing {
             return (isWork ? "WORK DOMINANT (+)" : "RELAX DOMINANT (−)", color)
         }
-        return (isWork ? "WORK TARGET" : "RELAX LEAD", color)
+        if abs(angle) < 2.0 {
+            return ("EVEN SPLIT", ReportBrandTheme.textPrimary.opacity(0.8))
+        }
+        return (isWork ? "WORK LEADS" : "RELAX LEADS", color)
     }
 
     private var simulatedDurations: (work: Int, relax: Int) {
@@ -1883,14 +1916,18 @@ struct ReportDailyRatioDialCard: View {
                 Spacer()
 
                 HStack(spacing: 4) {
-                    Image(systemName: "arrow.up.right")
+                    Image(systemName: workMinutes + relaxMinutes > 0
+                          ? (workMinutes >= relaxMinutes ? "arrow.up.right" : "arrow.down.right")
+                          : "clock")
                         .font(.system(size: 11, weight: .bold))
                     Text(workMinutes + relaxMinutes > 0
                          ? (deviceCount > 1 ? "All \(deviceCount) Devices" : "Active Today")
                          : "Awaiting Activity")
                         .font(ReportBrandTheme.captionFont(size: 13, weight: .semibold))
                 }
-                .foregroundStyle(workMinutes >= relaxMinutes ? ReportBrandTheme.workGreen : ReportBrandTheme.alertRed)
+                .foregroundStyle(workMinutes + relaxMinutes > 0
+                                 ? (workMinutes >= relaxMinutes ? ReportBrandTheme.workGreen : ReportBrandTheme.alertRed)
+                                 : ReportBrandTheme.textSecondary)
             }
 
             GeometryReader { geo in
@@ -1930,12 +1967,60 @@ struct ReportDailyRatioDialCard: View {
                         }
                     }
 
+                    let scrubGesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("ratioDial"))
+                        .onChanged { val in
+                            let touch = pipTouchAngle(val.location, in: dialCenter)
+                            if !isScrubbing {
+                                isScrubbing = true
+                                scrubAngleDegrees = naturalDegrees()
+                                lastTouchAngle = touch
+                                lastHapticDetent = Int(floor(scrubAngleDegrees / 10.0))
+                                ReportHaptics.prepareAll()
+                                ReportHaptics.tick(.medium, enabled: hapticsEnabled)
+                                hapticGrabTick &+= 1
+                                return
+                            }
+                            guard let last = lastTouchAngle else {
+                                lastTouchAngle = touch
+                                return
+                            }
+                            var delta = touch - last
+                            if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
+                            lastTouchAngle = touch
+
+                            let newAngle = min(330.0, max(-300.0, scrubAngleDegrees + delta))
+                            scrubAngleDegrees = newAngle
+                            let detent = Int(floor(newAngle / 10.0))
+                            if detent != lastHapticDetent {
+                                lastHapticDetent = detent
+                                ReportHaptics.tick(.rigid, enabled: hapticsEnabled)
+                                hapticDetentTick &+= 1
+                            }
+                        }
+                        .onEnded { _ in
+                            guard isScrubbing else { return }
+                            ReportHaptics.tick(.light, enabled: hapticsEnabled)
+                            hapticReleaseTick &+= 1
+                            lastTouchAngle = nil
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
+                                scrubAngleDegrees = naturalDegrees()
+                                isScrubbing = false
+                            }
+                        }
+
+                    // Ring-wide scrub band so dragging anywhere on the dial ring triggers scrubbing & haptics.
+                    Circle()
+                        .stroke(Color.white.opacity(0.001), lineWidth: 44)
+                        .frame(width: 172, height: 172)
+                        .contentShape(Circle().stroke(lineWidth: 44))
+                        .highPriorityGesture(scrubGesture)
+
                     let pipAngleDeg = isWork ? (-90.0 + currentDeg) : (-90.0 - absDeg)
                     let rad = pipAngleDeg * .pi / 180.0
                     ZStack {
                         Circle()
                             .fill(Color.white.opacity(0.001))
-                            .frame(width: 48, height: 48)
+                            .frame(width: 56, height: 56)
                         Circle()
                             .fill(Color.white)
                             .overlay(Circle().strokeBorder(activeColor, lineWidth: 2))
@@ -1943,44 +2028,7 @@ struct ReportDailyRatioDialCard: View {
                     }
                     .contentShape(Circle())
                     .offset(x: radius * CGFloat(cos(rad)), y: radius * CGFloat(sin(rad)))
-                    .highPriorityGesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .named("ratioDial"))
-                            .onChanged { val in
-                                let touch = pipTouchAngle(val.location, in: dialCenter)
-                                if !isScrubbing {
-                                    isScrubbing = true
-                                    scrubAngleDegrees = naturalDegrees()
-                                    lastTouchAngle = touch
-                                    lastHapticDetent = Int(scrubAngleDegrees / 12.0)
-                                    ReportHaptics.tick(.medium)
-                                    return
-                                }
-                                guard let last = lastTouchAngle else {
-                                    lastTouchAngle = touch
-                                    return
-                                }
-                                var delta = touch - last
-                                if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
-                                lastTouchAngle = touch
-
-                                let newAngle = min(330.0, max(-300.0, scrubAngleDegrees + delta))
-                                scrubAngleDegrees = newAngle
-                                let detent = Int(newAngle / 12.0)
-                                if detent != lastHapticDetent {
-                                    lastHapticDetent = detent
-                                    ReportHaptics.tick(.rigid)
-                                }
-                            }
-                            .onEnded { _ in
-                                guard isScrubbing else { return }
-                                ReportHaptics.tick(.light)
-                                lastTouchAngle = nil
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
-                                    scrubAngleDegrees = naturalDegrees()
-                                    isScrubbing = false
-                                }
-                            }
-                    )
+                    .highPriorityGesture(scrubGesture)
                     .accessibilityElement()
                     .accessibilityLabel("Ratio handle. Drag around the ring to preview the ratio")
                     .accessibilityValue(ratioDisplayString)
@@ -2038,6 +2086,9 @@ struct ReportDailyRatioDialCard: View {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .strokeBorder(ReportBrandTheme.cardBorder, lineWidth: 0.5)
         )
+        .sensoryFeedback(.impact(weight: .medium), trigger: hapticGrabTick) { _, _ in hapticsEnabled }
+        .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.8), trigger: hapticDetentTick) { _, _ in hapticsEnabled }
+        .sensoryFeedback(.impact(weight: .light), trigger: hapticReleaseTick) { _, _ in hapticsEnabled }
     }
 }
 
@@ -2384,7 +2435,7 @@ struct AppClassesReportView: View {
     @State private var scope: ReportScopeFilter = .all
     @State private var roleOverrides: [String: ReportItemRole] = [:]
     @State private var splitOverrides: [String: Double] = [:]
-    @State private var editingRow: ReportActivityRow?
+    @State private var editingItem: DisplayRow?
 
     private func effectiveRole(_ row: ReportActivityRow) -> ReportItemRole {
         roleOverrides[row.stableKey] ?? row.role
@@ -2413,24 +2464,52 @@ struct AppClassesReportView: View {
 
     struct DisplayRow: Identifiable {
         let row: ReportActivityRow
+        let relatedRows: [ReportActivityRow]
         let seconds: TimeInterval
         var id: String { row.stableKey }
     }
 
-    /// One row per app: per-device rows are merged, and their time is summed.
+    private func mergeKey(for row: ReportActivityRow) -> String {
+        let normalized = row.displayTitleHint.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isGeneric = normalized.isEmpty
+            || normalized.hasPrefix("website (")
+            || normalized.hasSuffix(" app)")
+            || normalized.hasSuffix(" app")
+        if !isGeneric && !row.isWebsite {
+            return "name:\(normalized)"
+        }
+        return row.stableKey
+    }
+
+    /// One row per app: per-device and duplicate-bundle rows are merged, and their time is summed.
     private var visibleRows: [DisplayRow] {
         let allowed = Set(
             AppClassListFilter.filter(entries, query: query, role: roleFilter).map(\.stableKey)
         )
         var totals: [String: DisplayRow] = [:]
         for row in configuration.rows where allowed.contains(row.stableKey) {
-            if let existing = totals[row.stableKey] {
-                totals[row.stableKey] = DisplayRow(
-                    row: existing.row.durationSeconds >= row.durationSeconds ? existing.row : row,
+            let key = mergeKey(for: row)
+            if let existing = totals[key] {
+                let preferNew: Bool = {
+                    if existing.row.displayTitleOverride != nil && row.displayTitleOverride == nil {
+                        return true
+                    }
+                    if existing.row.displayTitleOverride == nil && row.displayTitleOverride != nil {
+                        return false
+                    }
+                    return row.durationSeconds > existing.row.durationSeconds
+                }()
+                var related = existing.relatedRows
+                if !related.contains(where: { $0.stableKey == row.stableKey }) {
+                    related.append(row)
+                }
+                totals[key] = DisplayRow(
+                    row: preferNew ? row : existing.row,
+                    relatedRows: related,
                     seconds: existing.seconds + row.durationSeconds
                 )
             } else {
-                totals[row.stableKey] = DisplayRow(row: row, seconds: row.durationSeconds)
+                totals[key] = DisplayRow(row: row, relatedRows: [row], seconds: row.durationSeconds)
             }
         }
         return totals.values.sorted { $0.seconds > $1.seconds }
@@ -2460,7 +2539,7 @@ struct AppClassesReportView: View {
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 8) {
                         ForEach(visibleRows) { item in
-                            rowView(item.row, seconds: item.seconds)
+                            rowView(item)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -2471,28 +2550,33 @@ struct AppClassesReportView: View {
         .padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(ReportBrandTheme.canvasMidnight)
-        .sheet(item: $editingRow) { row in
+        .sheet(item: $editingItem) { item in
+            let row = item.row
             AppRoleNativeBottomSheet(
                 row: row,
-                displayDurationSeconds: row.durationSeconds,
+                displayDurationSeconds: item.seconds,
                 currentRole: effectiveRole(row),
                 splitPercent: splitOverrides[row.stableKey] ?? row.workSplitPercent,
                 tabBarClearance: 0,
                 onSelectRole: { chosen in
-                    roleOverrides[row.stableKey] = chosen
-                    ReportActivityAggregator.saveRoleOverride(
-                        payload: row.payload,
-                        stableKey: row.stableKey,
-                        to: chosen
-                    )
+                    for target in item.relatedRows {
+                        roleOverrides[target.stableKey] = chosen
+                        ReportActivityAggregator.saveRoleOverride(
+                            payload: target.payload,
+                            stableKey: target.stableKey,
+                            to: chosen
+                        )
+                    }
                 },
                 onSplitChange: { percent in
-                    if let percent {
-                        splitOverrides[row.stableKey] = percent
-                    } else {
-                        splitOverrides.removeValue(forKey: row.stableKey)
+                    for target in item.relatedRows {
+                        if let percent {
+                            splitOverrides[target.stableKey] = percent
+                        } else {
+                            splitOverrides.removeValue(forKey: target.stableKey)
+                        }
+                        SharedHostConfigBridge.setAppWorkSplit(stableKey: target.stableKey, workPercent: percent)
                     }
-                    SharedHostConfigBridge.setAppWorkSplit(stableKey: row.stableKey, workPercent: percent)
                 }
             )
         }
@@ -2556,7 +2640,9 @@ struct AppClassesReportView: View {
         .padding(.horizontal, 16)
     }
 
-    private func rowView(_ row: ReportActivityRow, seconds: TimeInterval) -> some View {
+    private func rowView(_ item: DisplayRow) -> some View {
+        let row = item.row
+        let seconds = item.seconds
         let role = effectiveRole(row)
         let tint: Color = {
             switch role {
@@ -2567,15 +2653,15 @@ struct AppClassesReportView: View {
         }()
 
         return Button {
-            editingRow = row
+            editingItem = item
         } label: {
             HStack(spacing: 10) {
-                ReportActivityAggregator.tokenLabel(row.payload)
+                ReportActivityAggregator.tokenLabel(row.payload, titleOverride: row.displayTitleOverride)
                     .lineLimit(1)
 
                 Spacer(minLength: 8)
 
-                Text("\(Int((seconds / 60.0).rounded()))m")
+                Text(ReportActivityAggregator.formatDuration(seconds))
                     .font(ReportBrandTheme.roundedMetricFont(size: 13, weight: .bold))
                     .foregroundStyle(ReportBrandTheme.textSecondary)
 
@@ -2629,7 +2715,7 @@ private struct ReportSheetDismissal: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func dismissReportSheetWhenRequested(editingRow: Binding<ReportActivityRow?>) -> some View {
         modifier(ReportSheetDismissal(editingRow: editingRow))
     }

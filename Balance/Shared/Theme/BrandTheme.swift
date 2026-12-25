@@ -129,6 +129,10 @@ public enum BrandTheme {
     public static let spacingXL: CGFloat = 24
     public static let spacingXXL: CGFloat = 32
 
+    /// Bottom scroll inset that keeps content clear of the floating native tab bar
+    /// and home indicator area.
+    public static let tabBarContentInset: CGFloat = 96
+
     public static func color(for category: AppCategoryClass) -> Color {
         switch category {
         case .work: return workGreen
@@ -307,51 +311,89 @@ public struct LiquidGlassDockModifier<S: InsettableShape>: ViewModifier {
 // MARK: - Comprehensive Haptic Feedback Engine
 
 public enum HapticManager {
+    private static let enabledKey = "com.projectstreak.balance.hapticsEnabled"
+
+    #if canImport(UIKit)
+    @MainActor private static let selectionGenerator = UISelectionFeedbackGenerator()
+    @MainActor private static let rigidGenerator = UIImpactFeedbackGenerator(style: .rigid)
+    @MainActor private static let lightGenerator = UIImpactFeedbackGenerator(style: .light)
+    @MainActor private static let mediumGenerator = UIImpactFeedbackGenerator(style: .medium)
+    @MainActor private static let notificationGenerator = UINotificationFeedbackGenerator()
+    #endif
+
+    public static var isEnabled: Bool {
+        get {
+            if let stored = UserDefaults.standard.object(forKey: enabledKey) as? Bool {
+                return stored
+            }
+            return true
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: enabledKey)
+        }
+    }
+
+    @MainActor
+    public static func prepareDial() {
+        guard isEnabled else { return }
+        #if canImport(UIKit)
+        mediumGenerator.prepare()
+        rigidGenerator.prepare()
+        lightGenerator.prepare()
+        #endif
+    }
+
+    @MainActor
     public static func selection() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
-        let generator = UISelectionFeedbackGenerator()
-        generator.prepare()
-        generator.selectionChanged()
+        selectionGenerator.selectionChanged()
+        selectionGenerator.prepare()
         #endif
     }
 
+    @MainActor
     public static func rigidTick() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
-        let generator = UIImpactFeedbackGenerator(style: .rigid)
-        generator.prepare()
-        generator.impactOccurred(intensity: 0.75)
+        rigidGenerator.impactOccurred(intensity: 0.8)
+        rigidGenerator.prepare()
         #endif
     }
 
+    @MainActor
     public static func lightTick() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
-        let generator = UIImpactFeedbackGenerator(style: .light)
-        generator.prepare()
-        generator.impactOccurred(intensity: 0.6)
+        lightGenerator.impactOccurred(intensity: 0.65)
+        lightGenerator.prepare()
         #endif
     }
 
+    @MainActor
     public static func mediumImpact() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
-        let generator = UIImpactFeedbackGenerator(style: .medium)
-        generator.prepare()
-        generator.impactOccurred()
+        mediumGenerator.impactOccurred()
+        mediumGenerator.prepare()
         #endif
     }
 
+    @MainActor
     public static func success() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
-        let generator = UINotificationFeedbackGenerator()
-        generator.prepare()
-        generator.notificationOccurred(.success)
+        notificationGenerator.notificationOccurred(.success)
+        notificationGenerator.prepare()
         #endif
     }
 
+    @MainActor
     public static func warning() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
-        let generator = UINotificationFeedbackGenerator()
-        generator.prepare()
-        generator.notificationOccurred(.warning)
+        notificationGenerator.notificationOccurred(.warning)
+        notificationGenerator.prepare()
         #endif
     }
 }

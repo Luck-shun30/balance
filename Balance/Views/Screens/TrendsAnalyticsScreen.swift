@@ -13,6 +13,8 @@ public struct TrendsAnalyticsScreen: View {
     @State private var isShowingFullDistribution: Bool = false
     @State private var trendsReloadToken: Int = 0
     @State private var editingAppItem: HostEditableAppItem? = nil
+    @State private var isReportSubpageActive: Bool = false
+    @State private var subpageObserverID: UUID? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Namespace private var rangeNamespace
 
@@ -69,18 +71,17 @@ public struct TrendsAnalyticsScreen: View {
 
     // MARK: - Physical Device Live Screen Time Shell (Native iOS 26 Top Bar Safe Area + Unified Extension ScrollView)
     private func liveExtensionTrendsShell(report: PeriodReportSummary) -> some View {
-        EmbeddableTrendsDistributionReportView(
-            startDate: report.startDate,
-            endDate: report.endDate,
-            isExpanded: false,
-            reloadToken: trendsReloadToken
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(BrandTheme.canvasMidnight.ignoresSafeArea())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+        ZStack(alignment: .topTrailing) {
+            EmbeddableTrendsDistributionReportView(
+                startDate: report.startDate,
+                endDate: report.endDate,
+                isExpanded: false,
+                reloadToken: trendsReloadToken
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(BrandTheme.canvasMidnight.ignoresSafeArea())
+
+            if !isReportSubpageActive {
                 Menu {
                     Button("App Categories", action: onOpenAppClassification)
                     Button("Manage Goals", action: onOpenGoals)
@@ -88,6 +89,9 @@ public struct TrendsAnalyticsScreen: View {
                     Button("Refresh Screen Time") {
                         HapticManager.lightTick()
                         trendsReloadToken += 1
+                        screenTimeService.syncCurrentStatus(into: store)
+                        screenTimeService.syncMonitorEvents(into: store)
+                        store.syncWidgetSnapshot()
                     }
                     Button("Settings") {
                         HapticManager.selection()
@@ -97,8 +101,32 @@ public struct TrendsAnalyticsScreen: View {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(BrandTheme.textPrimary)
+                        .frame(width: 36, height: 36)
+                        .background(
+                            Circle()
+                                .fill(BrandTheme.surfaceGraphite)
+                                .overlay(Circle().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
+                        )
+                }
+                .accessibilityLabel("Trends menu")
+                .padding(.top, 8)
+                .padding(.trailing, BrandTheme.screenGutter)
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            if subpageObserverID == nil {
+                subpageObserverID = ReportSubpageBridge.addObserver { pushed in
+                    isReportSubpageActive = pushed
                 }
             }
+        }
+        .onDisappear {
+            if let id = subpageObserverID {
+                ReportSubpageBridge.removeObserver(id)
+                subpageObserverID = nil
+            }
+            isReportSubpageActive = false
         }
     }
 
@@ -107,6 +135,10 @@ public struct TrendsAnalyticsScreen: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
                 rangeSelectorPill
+
+                if store.selectedTrendsRange == .custom {
+                    customDateRangeCard
+                }
 
                 consolidatedPeriodCard(report: report)
 
@@ -129,12 +161,11 @@ public struct TrendsAnalyticsScreen: View {
                     evaluations: report.goalEvaluations,
                     onManageGoals: onOpenGoals
                 )
-
-                Spacer(minLength: 96)
             }
             .padding(.horizontal, BrandTheme.screenGutter)
             .padding(.top, BrandTheme.spacingMD)
         }
+        .contentMargins(.bottom, BrandTheme.tabBarContentInset, for: .scrollContent)
         .navigationTitle("Trends")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
@@ -171,6 +202,8 @@ public struct TrendsAnalyticsScreen: View {
                     Text(preset.shortTitle)
                         .font(BrandTheme.displayFont(size: 12, weight: isSelected ? .bold : .medium))
                         .foregroundStyle(isSelected ? Color.white : BrandTheme.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         .background {
@@ -191,6 +224,70 @@ public struct TrendsAnalyticsScreen: View {
                 .fill(.ultraThinMaterial)
         }
         .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
+    }
+
+    private var customDateRangeCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("CUSTOM RANGE")
+                    .font(BrandTheme.telemetryFont(size: 11, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundStyle(BrandTheme.textSecondary)
+                Spacer()
+                Text("\(store.report(for: .custom).calendarDayCount) days")
+                    .font(BrandTheme.telemetryFont(size: 11, weight: .semibold))
+                    .foregroundStyle(BrandTheme.accentBlue)
+            }
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Start")
+                        .font(BrandTheme.captionFont(size: 11, weight: .medium))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                    DatePicker(
+                        "Start Date",
+                        selection: Binding(
+                            get: { store.customRangeStart },
+                            set: { newStart in
+                                _ = store.updateCustomRange(start: newStart, end: max(newStart, store.customRangeEnd))
+                            }
+                        ),
+                        in: ...Date(),
+                        displayedComponents: [.date]
+                    )
+                    .labelsHidden()
+                    .datePickerStyle(.compact)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("End")
+                        .font(BrandTheme.captionFont(size: 11, weight: .medium))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                    DatePicker(
+                        "End Date",
+                        selection: Binding(
+                            get: { store.customRangeEnd },
+                            set: { newEnd in
+                                _ = store.updateCustomRange(start: store.customRangeStart, end: newEnd)
+                            }
+                        ),
+                        in: ...Date(),
+                        displayedComponents: [.date]
+                    )
+                    .labelsHidden()
+                    .datePickerStyle(.compact)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if let error = store.customRangeErrorMessage {
+                Text(error)
+                    .font(BrandTheme.captionFont(size: 12, weight: .semibold))
+                    .foregroundStyle(BrandTheme.alertRed)
+            }
+        }
+        .telemetryCard(padding: 16, cornerRadius: 20)
     }
 
     // MARK: - Minimalist Ratio Summary Card
@@ -235,7 +332,7 @@ public struct TrendsAnalyticsScreen: View {
                         .foregroundStyle(BrandTheme.textSecondary)
                     Text(DurationFormatting.shortHoursMinutes(minutes: report.totalRelaxMinutes))
                         .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
-                        .foregroundStyle(BrandTheme.textPrimary)
+                        .foregroundStyle(BrandTheme.alertRed)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
@@ -530,11 +627,11 @@ public struct FullTrendsDistributionView: View {
                     )
                 }
 
-                Spacer(minLength: 88)
             }
             .padding(.horizontal, BrandTheme.screenGutter)
             .padding(.top, 16)
         }
+        .contentMargins(.bottom, BrandTheme.tabBarContentInset, for: .scrollContent)
     }
 
     private func filteredApps(from sourceReport: PeriodReportSummary, for category: AppCategoryClass) -> [AppUsageItemSummary] {

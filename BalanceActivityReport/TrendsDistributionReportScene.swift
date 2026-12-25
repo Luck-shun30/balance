@@ -14,6 +14,7 @@ enum ReportTrendsWindow: String, CaseIterable, Identifiable {
     case today = "Today"
     case sevenDays = "7 Days"
     case thirtyDays = "30 Days"
+    case custom = "Custom"
 
     var id: String { rawValue }
 
@@ -22,6 +23,7 @@ enum ReportTrendsWindow: String, CaseIterable, Identifiable {
         case .today: return 1
         case .sevenDays: return 7
         case .thirtyDays: return 30
+        case .custom: return 30
         }
     }
 }
@@ -65,14 +67,45 @@ struct TrendsDistributionReportView: View {
 
     @State private var navPath: [String] = []
     @State private var selectedWindow: ReportTrendsWindow = .thirtyDays
+    @State private var customStartDate: Date? = nil
+    @State private var customEndDate: Date? = nil
     @State private var selectedRoleTab: ReportItemRole = .relax
     @State private var roleOverrides: [String: ReportItemRole] = [:]
     @State private var splitOverrides: [String: Double] = [:]
     @State private var editingRow: ReportActivityRow? = nil
     @State private var scrubbedDayIndex: Int? = nil
 
+    private var availableDateBounds: ClosedRange<Date> {
+        let cal = Calendar.current
+        let end = cal.startOfDay(for: configuration.latestDate)
+        let start = cal.date(byAdding: .day, value: -29, to: end) ?? end
+        return start...end
+    }
+
+    private var resolvedCustomStart: Date {
+        let bounds = availableDateBounds
+        let fallback = Calendar.current.date(byAdding: .day, value: -6, to: bounds.upperBound) ?? bounds.lowerBound
+        let raw = Calendar.current.startOfDay(for: customStartDate ?? fallback)
+        return min(max(raw, bounds.lowerBound), bounds.upperBound)
+    }
+
+    private var resolvedCustomEnd: Date {
+        let bounds = availableDateBounds
+        let raw = Calendar.current.startOfDay(for: customEndDate ?? bounds.upperBound)
+        return min(max(raw, resolvedCustomStart), bounds.upperBound)
+    }
+
     private var activeDayKeys: [String] {
         let cal = Calendar.current
+        if selectedWindow == .custom {
+            let start = resolvedCustomStart
+            let end = resolvedCustomEnd
+            let days = max(1, min(30, (cal.dateComponents([.day], from: start, to: end).day ?? 0) + 1))
+            return (0..<days).compactMap { offset in
+                guard let day = cal.date(byAdding: .day, value: offset, to: start) else { return nil }
+                return ScreenTimeMonitorBridge.dayKey(for: day, calendar: cal)
+            }
+        }
         let anchorStart = cal.startOfDay(for: configuration.latestDate)
         let count = selectedWindow.dayLimit
         return (0..<count).reversed().compactMap { offset in
@@ -104,10 +137,25 @@ struct TrendsDistributionReportView: View {
         return sum > 0 ? TimeInterval(sum) : row.durationSeconds
     }
 
+    private func roleDurationSeconds(for row: ReportActivityRow, role: ReportItemRole) -> TimeInterval {
+        let total = windowDurationSeconds(for: row)
+        guard total > 0 else { return 0 }
+        let split = workSplitPercent(for: row)
+        let effective = effectiveRole(for: row)
+        switch role {
+        case .work:
+            return TimeInterval(SplitSurfaceMath.allocation(seconds: Int(total.rounded()), role: effective.splitRole, workSplitPercent: split).work)
+        case .relax:
+            return TimeInterval(SplitSurfaceMath.allocation(seconds: Int(total.rounded()), role: effective.splitRole, workSplitPercent: split).relax)
+        case .unclassified:
+            return (effective == .unclassified && split == nil) ? total : 0
+        }
+    }
+
     private func rows(for role: ReportItemRole) -> [ReportActivityRow] {
         configuration.rows
-            .filter { effectiveRole(for: $0) == role && windowDurationSeconds(for: $0) > 0 }
-            .sorted { windowDurationSeconds(for: $0) > windowDurationSeconds(for: $1) }
+            .filter { roleDurationSeconds(for: $0, role: role) > 0 }
+            .sorted { roleDurationSeconds(for: $0, role: role) > roleDurationSeconds(for: $1, role: role) }
     }
 
     private var periodAdjustment: (workSeconds: Int, relaxSeconds: Int) {
@@ -227,11 +275,11 @@ struct TrendsDistributionReportView: View {
         var built = rows.prefix(4).enumerated().map { idx, row in
             TrendsDistributionSlice(
                 id: row.id,
-                percentageOfClass: (windowDurationSeconds(for: row) / totalSeconds) * 100.0,
+                percentageOfClass: (roleDurationSeconds(for: row, role: role) / totalSeconds) * 100.0,
                 color: colors[idx % colors.count]
             )
         }
-        let topSum = rows.prefix(4).reduce(0.0) { $0 + windowDurationSeconds(for: $1) }
+        let topSum = rows.prefix(4).reduce(0.0) { $0 + roleDurationSeconds(for: $1, role: role) }
         let rem = totalSeconds - topSum
         if rem > 0 {
             built.append(TrendsDistributionSlice(
@@ -268,6 +316,13 @@ struct TrendsDistributionReportView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(ReportBrandTheme.canvasMidnight.ignoresSafeArea())
+        .onChange(of: navPath.isEmpty) { _, isEmpty in
+            ReportSubpageBridge.post(pushed: !isEmpty)
+        }
+        .onDisappear {
+            ReportSubpageBridge.post(pushed: false)
+        }
+        .dismissReportSheetWhenRequested(editingRow: $editingRow)
         .sheet(item: $editingRow) { row in
             AppRoleNativeBottomSheet(
                 row: row,
@@ -317,6 +372,10 @@ struct TrendsDistributionReportView: View {
                 // Period Range Selector Pill
                 windowSelectorPill
 
+                if selectedWindow == .custom {
+                    customRangeCard
+                }
+
                 // 1. Multi-Device Average Ratio Card
                 periodSummaryCard(workMins: workMins, relaxMins: relaxMins, ratioDisplay: ratioInfo.display)
 
@@ -363,6 +422,67 @@ struct TrendsDistributionReportView: View {
         .padding(4)
         .background(Capsule().fill(ReportBrandTheme.surfaceGraphite))
         .overlay(Capsule().strokeBorder(ReportBrandTheme.cardBorder, lineWidth: 0.5))
+    }
+
+    private var customRangeCard: some View {
+        let bounds = availableDateBounds
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("FROM")
+                    .font(ReportBrandTheme.telemetryFont(size: 10, weight: .bold))
+                    .foregroundStyle(ReportBrandTheme.textSecondary)
+                DatePicker(
+                    "From",
+                    selection: Binding(
+                        get: { resolvedCustomStart },
+                        set: { newStart in
+                            let clamped = min(max(Calendar.current.startOfDay(for: newStart), bounds.lowerBound), bounds.upperBound)
+                            customStartDate = clamped
+                            if resolvedCustomEnd < clamped {
+                                customEndDate = clamped
+                            }
+                        }
+                    ),
+                    in: bounds,
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+                .datePickerStyle(.compact)
+                .tint(ReportBrandTheme.accentBlue)
+            }
+
+            Spacer()
+
+            VStack(alignment: .trailing, spacing: 4) {
+                Text("TO")
+                    .font(ReportBrandTheme.telemetryFont(size: 10, weight: .bold))
+                    .foregroundStyle(ReportBrandTheme.textSecondary)
+                DatePicker(
+                    "To",
+                    selection: Binding(
+                        get: { resolvedCustomEnd },
+                        set: { newEnd in
+                            let clamped = min(max(Calendar.current.startOfDay(for: newEnd), resolvedCustomStart), bounds.upperBound)
+                            customEndDate = clamped
+                        }
+                    ),
+                    in: resolvedCustomStart...bounds.upperBound,
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+                .datePickerStyle(.compact)
+                .tint(ReportBrandTheme.accentBlue)
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(ReportBrandTheme.surfaceGraphite)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(ReportBrandTheme.cardBorder, lineWidth: 0.5)
+        )
     }
 
     private func periodSummaryCard(workMins: Int, relaxMins: Int, ratioDisplay: String) -> some View {
@@ -423,7 +543,7 @@ struct TrendsDistributionReportView: View {
                         .foregroundStyle(ReportBrandTheme.textSecondary)
                     Text(ReportActivityAggregator.formatMinutes(relaxMins))
                         .font(ReportBrandTheme.roundedMetricFont(size: 20, weight: .bold))
-                        .foregroundStyle(ReportBrandTheme.textPrimary)
+                        .foregroundStyle(ReportBrandTheme.alertRed)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
@@ -569,7 +689,7 @@ struct TrendsDistributionReportView: View {
     @ViewBuilder
     private func compactSingleRoleSection(role: ReportItemRole, showHeaderAndToggle: Bool) -> some View {
         let activeRows = rows(for: role)
-        let activeTotal = activeRows.reduce(0.0) { $0 + windowDurationSeconds(for: $1) }
+        let activeTotal = activeRows.reduce(0.0) { $0 + roleDurationSeconds(for: $1, role: role) }
         let activeSlices = slices(for: activeRows, totalSeconds: activeTotal, role: role)
         let colors = palette(for: role)
         let previewRows = Array(activeRows.prefix(4))
@@ -645,7 +765,7 @@ struct TrendsDistributionReportView: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(previewRows.enumerated()), id: \.element.id) { idx, row in
-                        let rowDur = windowDurationSeconds(for: row)
+                        let rowDur = roleDurationSeconds(for: row, role: role)
                         let pct = (rowDur / activeTotal) * 100.0
                         let rowColor = colors[min(idx, colors.count - 1)]
 
@@ -808,11 +928,11 @@ struct TrendsDistributionReportView: View {
 
     private var standaloneExpandedList: some View {
         let workRows = rows(for: .work)
-        let workTotal = workRows.reduce(0.0) { $0 + windowDurationSeconds(for: $1) }
+        let workTotal = workRows.reduce(0.0) { $0 + roleDurationSeconds(for: $1, role: .work) }
         let relaxRows = rows(for: .relax)
-        let relaxTotal = relaxRows.reduce(0.0) { $0 + windowDurationSeconds(for: $1) }
+        let relaxTotal = relaxRows.reduce(0.0) { $0 + roleDurationSeconds(for: $1, role: .relax) }
         let otherRows = rows(for: .unclassified)
-        let otherTotal = otherRows.reduce(0.0) { $0 + windowDurationSeconds(for: $1) }
+        let otherTotal = otherRows.reduce(0.0) { $0 + roleDurationSeconds(for: $1, role: .unclassified) }
 
         return List {
             classSection(
@@ -877,7 +997,7 @@ struct TrendsDistributionReportView: View {
                 }
 
                 ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
-                    let rowDur = windowDurationSeconds(for: row)
+                    let rowDur = roleDurationSeconds(for: row, role: role)
                     let pct = totalSeconds > 0 ? (rowDur / totalSeconds) * 100.0 : 0.0
                     let rowColor = role == .unclassified ? ReportBrandTheme.textSecondary : colors[min(idx, colors.count - 1)]
 
@@ -944,8 +1064,7 @@ struct TrendsDistributionReportView: View {
         rowColor: Color
     ) -> some View {
         HStack(spacing: 10) {
-            ReportActivityAggregator.tokenLabel(row.payload)
-                .font(ReportBrandTheme.displayFont(size: 15, weight: .medium))
+            ReportActivityAggregator.tokenLabel(row.payload, titleOverride: row.displayTitleOverride)
                 .foregroundStyle(ReportBrandTheme.textPrimary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)

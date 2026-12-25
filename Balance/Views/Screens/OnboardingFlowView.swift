@@ -31,10 +31,16 @@ public struct OnboardingFlowView: View {
     @State private var targetRelaxHours: Int = 1
     @State private var targetRelaxMinutes: Int = 40
 
-    private var computedTargetRatio: Double {
+    private var computedTargetRatio: Double? {
+        let relaxMins = targetRelaxHours * 60 + targetRelaxMinutes
+        guard relaxMins > 0 else { return nil }
         let work = Double(targetWorkHours * 60 + targetWorkMinutes)
-        let relax = Double(max(1, targetRelaxHours * 60 + targetRelaxMinutes))
-        return work / relax
+        return work / Double(relaxMins)
+    }
+
+    private var formattedTargetRatio: String {
+        guard let ratio = computedTargetRatio else { return "—" }
+        return String(format: "%.1f : 1", ratio)
     }
 
     // Interactive widget preview size in Step 7
@@ -42,7 +48,13 @@ public struct OnboardingFlowView: View {
     @State private var isRequestingScreenTimeOnboarding: Bool = false
     @State private var showScreenTimeAlert: Bool = false
 
-    public init() {}
+    public let isReplay: Bool
+    public let onDismiss: (() -> Void)?
+
+    public init(isReplay: Bool = false, onDismiss: (() -> Void)? = nil) {
+        self.isReplay = isReplay
+        self.onDismiss = onDismiss
+    }
 
     private var totalSteps: Int { 7 }
 
@@ -165,6 +177,23 @@ public struct OnboardingFlowView: View {
                 Text("\(step) OF \(totalSteps)")
                     .font(BrandTheme.telemetryFont(size: 11, weight: .bold))
                     .foregroundStyle(BrandTheme.textSecondary)
+
+                if isReplay {
+                    Button {
+                        HapticManager.selection()
+                        onDismiss?()
+                    } label: {
+                        Text("Close")
+                            .font(BrandTheme.captionFont(size: 12, weight: .semibold))
+                            .foregroundStyle(BrandTheme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(BrandTheme.surfaceGraphite))
+                            .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 6)
+                }
             }
 
             GeometryReader { geo in
@@ -909,7 +938,7 @@ public struct OnboardingFlowView: View {
 
             // Computed Hero Ratio Card
             VStack(spacing: 8) {
-                Text(String(format: "%.1f : 1", computedTargetRatio))
+                Text(formattedTargetRatio)
                     .font(BrandTheme.roundedMetricFont(size: 52, weight: .bold))
                     .foregroundStyle(BrandTheme.accentBlue)
                     .contentTransition(.numericText())
@@ -975,7 +1004,7 @@ public struct OnboardingFlowView: View {
                         Text("TARGET RELAX DURATION")
                             .font(BrandTheme.secondaryFont(size: 11, weight: .bold))
                             .tracking(0.8)
-                            .foregroundStyle(BrandTheme.relaxNeutral)
+                            .foregroundStyle(BrandTheme.alertRed)
                         Spacer()
                         Text("\(targetRelaxHours)h \(String(format: "%02dm", targetRelaxMinutes))")
                             .font(BrandTheme.roundedMetricFont(size: 14, weight: .bold))
@@ -1028,7 +1057,7 @@ public struct OnboardingFlowView: View {
                     .font(BrandTheme.displayFont(size: 26, weight: .bold))
                     .foregroundStyle(BrandTheme.textPrimary)
 
-                Text("Your daily equilibrium on Lock & Home Screen.")
+                Text("Your daily equilibrium on your Home Screen.")
                     .font(BrandTheme.captionFont(size: 14, weight: .regular))
                     .foregroundStyle(BrandTheme.textSecondary)
             }
@@ -1114,8 +1143,9 @@ public struct OnboardingFlowView: View {
                 // 1. Save target Work, Relax, and Ratio goals from Step 6 drum wheels
                 let workMins = targetWorkHours * 60 + targetWorkMinutes
                 let relaxMins = max(15, targetRelaxHours * 60 + targetRelaxMinutes)
-                let minRatio = max(0.2, (computedTargetRatio * 0.85 * 10).rounded() / 10)
-                let maxRatio = (computedTargetRatio * 1.15 * 10).rounded() / 10
+                let baseRatio = computedTargetRatio ?? (Double(workMins) / Double(relaxMins))
+                let minRatio = max(0.2, (baseRatio * 0.85 * 10).rounded() / 10)
+                let maxRatio = (baseRatio * 1.15 * 10).rounded() / 10
 
                 store.upsertGoal(Goal(
                     type: .dailyWorkTarget,
@@ -1154,6 +1184,7 @@ public struct OnboardingFlowView: View {
 
                 // 3. Enter Dashboard
                 store.completeOnboarding(withDataSource: .liveScreenTime, now: now)
+                onDismiss?()
             }
         } label: {
             Text(step == totalSteps ? "ENTER DASHBOARD" : "CONTINUE")

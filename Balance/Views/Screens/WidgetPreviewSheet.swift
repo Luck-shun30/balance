@@ -45,9 +45,10 @@ public struct WidgetPreviewSheet: View {
                                 .font(BrandTheme.displayFont(size: 26, weight: .bold))
                                 .foregroundStyle(BrandTheme.textPrimary)
 
-                            Text("Keep your daily focus and rest rhythm at a glance.")
+                            Text("Live preview. These are the same views your Home Screen widget uses.")
                                 .font(BrandTheme.captionFont(size: 13, weight: .regular))
                                 .foregroundStyle(BrandTheme.textSecondary)
+                                .multilineTextAlignment(.center)
                         }
                         .padding(.top, 8)
 
@@ -59,19 +60,22 @@ public struct WidgetPreviewSheet: View {
                                     WorkRelaxSmallWidgetView(snapshot: snapshot)
                                         .frame(width: 160, height: 160)
                                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                                        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+                                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                                        .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 4)
                                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                                 case .medium:
                                     WorkRelaxMediumWidgetView(snapshot: snapshot)
                                         .frame(width: 320, height: 160)
                                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                                        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+                                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                                        .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 4)
                                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                                 case .large:
                                     WorkRelaxLargeWidgetView(snapshot: snapshot)
                                         .frame(width: 320, height: 320)
                                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                                        .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+                                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                                        .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 4)
                                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                                 }
                             }
@@ -120,6 +124,24 @@ public struct WidgetPreviewSheet: View {
                         }
                         .padding(.vertical, 8)
 
+                        // Scope Transparency Card (explains iOS DeviceActivity sandbox honestly)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "iphone.radiowaves.left.and.right")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(BrandTheme.accentBlue)
+                                Text("About Widget Data Scope")
+                                    .font(BrandTheme.captionFont(size: 13, weight: .bold))
+                                    .foregroundStyle(BrandTheme.textPrimary)
+                            }
+
+                            Text("iOS limits Home Screen widgets to this iPhone’s Screen Time monitor (in 5-minute steps) plus your manual adjustments. Open the Overview tab anytime for your exact multi-device total across Mac, iPad, and iPhone.")
+                                .font(BrandTheme.captionFont(size: 12, weight: .regular))
+                                .foregroundStyle(BrandTheme.textSecondary)
+                                .lineSpacing(2)
+                        }
+                        .graphiteCard(padding: 16, cornerRadius: 18)
+
                         // How to Add to Home Screen Instructions Card
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(spacing: 8) {
@@ -147,8 +169,20 @@ public struct WidgetPreviewSheet: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .task {
-                // Same snapshot the Home Screen widget reads, so both show one ratio.
-                snapshot = WidgetBridgeStore.loadSnapshot()
+                // Write the freshest app snapshot first, then run the exact same
+                // live merge the Home Screen widget uses so both stay in lockstep.
+                let now = Date()
+                let calendar = store.activeCalendar
+                store.syncWidgetSnapshot(now: now)
+                let todayKey = ScreenTimeMonitorBridge.dayKey(for: now, calendar: calendar)
+                let live = ScreenTimeMonitorBridge.liveTotals(now: now, calendar: calendar)
+                let todayAdj = SharedHostConfigBridge.load().adjustmentsByDayKey[todayKey]
+                snapshot = WidgetBridgeStore.loadSnapshot().applyingLiveTotals(
+                    live,
+                    todayAdjustment: todayAdj,
+                    now: now,
+                    calendar: calendar
+                )
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

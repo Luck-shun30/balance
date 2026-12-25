@@ -130,6 +130,17 @@ public struct GoalsManagementSheet: View {
                 .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
                 .foregroundStyle(BrandTheme.textPrimary)
 
+            if goal.reminderEnabled && goal.isActive {
+                HStack(spacing: 6) {
+                    Image(systemName: "bell.badge.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(BrandTheme.accentBlue)
+                    Text("Daily reminder at \(formattedReminderTime(hour: goal.reminderHour, minute: goal.reminderMinute))")
+                        .font(BrandTheme.captionFont(size: 12, weight: .medium))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                }
+            }
+
             HStack(spacing: 12) {
                 // Edit Button opening separate dialog
                 Button {
@@ -170,6 +181,14 @@ public struct GoalsManagementSheet: View {
         }
         .telemetryCard(padding: 16, cornerRadius: 20)
     }
+
+    private func formattedReminderTime(hour: Int, minute: Int) -> String {
+        var comps = DateComponents()
+        comps.hour = hour
+        comps.minute = minute
+        let date = Calendar.current.date(from: comps) ?? Date()
+        return date.formatted(date: .omitted, time: .shortened)
+    }
 }
 
 // MARK: - Separate Dedicated Dialog Box for Adding or Editing Goals
@@ -188,6 +207,8 @@ public struct GoalEditorDialogView: View {
     @State private var minRatio: Double = 1.5
     @State private var maxRatio: Double = 3.0
     @State private var reminderEnabled: Bool = false
+    @State private var reminderTime: Date = Calendar.current.date(from: DateComponents(hour: 20, minute: 0)) ?? Date()
+    @State private var reminderPermissionDenied: Bool = false
     @State private var validationError: String?
 
     public init(existingGoal: Goal?) {
@@ -344,10 +365,37 @@ public struct GoalEditorDialogView: View {
                         }
                         .telemetryCard()
 
-                        Toggle("Daily Reminder", isOn: $reminderEnabled)
-                            .font(BrandTheme.displayFont(size: 15, weight: .semibold))
-                            .foregroundStyle(BrandTheme.textPrimary)
-                            .tint(BrandTheme.accentBlue)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Toggle("Daily Reminder", isOn: $reminderEnabled)
+                                .font(BrandTheme.displayFont(size: 15, weight: .semibold))
+                                .foregroundStyle(BrandTheme.textPrimary)
+                                .tint(BrandTheme.accentBlue)
+                                .onChange(of: reminderEnabled) { _, enabled in
+                                    guard enabled else {
+                                        reminderPermissionDenied = false
+                                        return
+                                    }
+                                    checkReminderPermission()
+                                }
+
+                            if reminderEnabled {
+                                Divider().overlay(BrandTheme.divider)
+                                DatePicker(
+                                    "Reminder Time",
+                                    selection: $reminderTime,
+                                    displayedComponents: .hourAndMinute
+                                )
+                                .font(BrandTheme.captionFont(size: 14, weight: .medium))
+                                .foregroundStyle(BrandTheme.textPrimary)
+
+                                if reminderPermissionDenied {
+                                    Text("Notifications are disabled for Balance in iOS Settings. Enable them to receive daily reminders.")
+                                        .font(BrandTheme.captionFont(size: 11, weight: .medium))
+                                        .foregroundStyle(BrandTheme.alertRed)
+                                }
+                            }
+                        }
+                        .telemetryCard(padding: 16, cornerRadius: 18)
 
                         if let validationError {
                             Text(validationError)
@@ -396,12 +444,44 @@ public struct GoalEditorDialogView: View {
                         maxRatio = goal.maxRatio
                     }
                     reminderEnabled = goal.reminderEnabled
+                    reminderTime = Calendar.current.date(
+                        from: DateComponents(hour: goal.reminderHour, minute: goal.reminderMinute)
+                    ) ?? reminderTime
+                    if goal.reminderEnabled {
+                        checkReminderPermission()
+                    }
                 }
             }
         }
     }
 
+    private func checkReminderPermission() {
+        #if canImport(UserNotifications)
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                switch settings.authorizationStatus {
+                case .denied:
+                    reminderPermissionDenied = true
+                case .notDetermined:
+                    center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                        DispatchQueue.main.async {
+                            reminderPermissionDenied = !granted
+                        }
+                    }
+                default:
+                    reminderPermissionDenied = false
+                }
+            }
+        }
+        #endif
+    }
+
     private func saveGoal() {
+        let timeComps = Calendar.current.dateComponents([.hour, .minute], from: reminderTime)
+        let remHour = timeComps.hour ?? 20
+        let remMinute = timeComps.minute ?? 0
+
         switch selectedGoalType {
         case .dailyWorkTarget:
             let mins = workHours * 60 + workMinutesPart
@@ -410,7 +490,14 @@ public struct GoalEditorDialogView: View {
                 return
             }
             let goalId = existingGoal?.id ?? UUID()
-            store.upsertGoal(Goal(id: goalId, type: .dailyWorkTarget, targetMinutes: mins, reminderEnabled: reminderEnabled))
+            store.upsertGoal(Goal(
+                id: goalId,
+                type: .dailyWorkTarget,
+                targetMinutes: mins,
+                reminderEnabled: reminderEnabled,
+                reminderHour: remHour,
+                reminderMinute: remMinute
+            ))
 
         case .dailyRelaxCeiling:
             let mins = relaxHours * 60 + relaxMinutesPart
@@ -419,7 +506,14 @@ public struct GoalEditorDialogView: View {
                 return
             }
             let goalId = existingGoal?.id ?? UUID()
-            store.upsertGoal(Goal(id: goalId, type: .dailyRelaxCeiling, targetMinutes: mins, reminderEnabled: reminderEnabled))
+            store.upsertGoal(Goal(
+                id: goalId,
+                type: .dailyRelaxCeiling,
+                targetMinutes: mins,
+                reminderEnabled: reminderEnabled,
+                reminderHour: remHour,
+                reminderMinute: remMinute
+            ))
 
         case .workToRelaxRatioRange:
             guard maxRatio > minRatio else {
@@ -427,7 +521,15 @@ public struct GoalEditorDialogView: View {
                 return
             }
             let goalId = existingGoal?.id ?? UUID()
-            store.upsertGoal(Goal(id: goalId, type: .workToRelaxRatioRange, minRatio: minRatio, maxRatio: maxRatio, reminderEnabled: reminderEnabled))
+            store.upsertGoal(Goal(
+                id: goalId,
+                type: .workToRelaxRatioRange,
+                minRatio: minRatio,
+                maxRatio: maxRatio,
+                reminderEnabled: reminderEnabled,
+                reminderHour: remHour,
+                reminderMinute: remMinute
+            ))
         }
 
         HapticManager.success()
