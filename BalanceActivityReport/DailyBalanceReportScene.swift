@@ -174,44 +174,6 @@ enum ReportActivityAggregator {
         let rows: [ReportActivityRow]
     }
 
-    static func looksLikeBundleIdentifier(_ raw: String) -> Bool {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.contains("."), !trimmed.contains(" ") else { return false }
-        let parts = trimmed.split(separator: ".").map { $0.lowercased() }
-        guard parts.count >= 3 else { return false }
-        let reverseDNSPrefixes: Set<String> = [
-            "com", "org", "net", "io", "app", "dev", "co", "me", "ai",
-            "edu", "gov", "us", "uk", "de", "jp", "cn", "tv", "gg", "xyz", "apple"
-        ]
-        return reverseDNSPrefixes.contains(parts[0])
-    }
-
-    static func humanizeIdentifier(_ raw: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.contains("."), !trimmed.contains(" ") else { return trimmed }
-        let lower = trimmed.lowercased()
-        if lower.hasPrefix("com.nvidia.gfnpc") {
-            return "GeForce NOW"
-        }
-        let parts = trimmed.split(separator: ".").map(String.init)
-        guard parts.count >= 3 else { return trimmed }
-        let genericSuffixes: Set<String> = [
-            "app", "mac", "ios", "client", "helper", "mall", "desktop", "launcher", "macos"
-        ]
-        if let last = parts.last, !genericSuffixes.contains(last.lowercased()) {
-            return last.prefix(1).uppercased() + last.dropFirst()
-        }
-        let vendor = parts[1]
-        if parts.count == 3 {
-            return vendor.prefix(1).uppercased() + vendor.dropFirst()
-        }
-        let product = parts[2]
-        if genericSuffixes.contains(product.lowercased()) || product.lowercased() == vendor.lowercased() {
-            return vendor.prefix(1).uppercased() + vendor.dropFirst()
-        }
-        return "\(vendor.prefix(1).uppercased() + vendor.dropFirst()) \(product.prefix(1).uppercased() + product.dropFirst())"
-    }
-
     static func collect(
         from data: DeviceActivityResults<DeviceActivityData>
     ) async -> AggregationResult {
@@ -247,12 +209,6 @@ enum ReportActivityAggregator {
             }
             webKeyCache[token] = computed
             return computed
-        }
-
-        func externalKey(prefix: String, identifier: String) -> String {
-            let clean = Data(identifier.utf8)
-            let hex = SHA256.hash(data: clean).prefix(8).map { String(format: "%02x", $0) }.joined()
-            return "token.ext.\(prefix).\(hex)"
         }
 
         var workSeconds: TimeInterval = 0
@@ -377,29 +333,21 @@ enum ReportActivityAggregator {
 
                         let appName = appActivity.application.localizedDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines)
                         let bundleID = appActivity.application.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let cleanAppName: String? = {
-                            guard let appName, !appName.isEmpty else { return nil }
-                            return looksLikeBundleIdentifier(appName) ? humanizeIdentifier(appName) : appName
-                        }()
-                        let rawHint = cleanAppName
-                            ?? (bundleID?.isEmpty == false ? humanizeIdentifier(bundleID!) : nil)
+                        let knownName = AppNameResolver.resolve(displayName: appName, bundleIdentifier: bundleID)
+                        // Frozen wording: it keys saved tags for apps with no bundle ID.
+                        let keyHint = AppNameResolver.legacyNameHint(
+                            displayName: appName,
+                            bundleIdentifier: bundleID,
+                            categoryName: catName,
+                            deviceLabel: deviceLabel
+                        )
+                        let rawHint = knownName
                             ?? (catName?.isEmpty == false ? "\(catName!) (\(deviceLabel))" : "\(deviceLabel) App")
 
-                        let titleOverride: String? = {
-                            if let appName, !appName.isEmpty, looksLikeBundleIdentifier(appName) {
-                                return humanizeIdentifier(appName)
-                            }
-                            if (appName == nil || appName?.isEmpty == true), let bundleID, !bundleID.isEmpty {
-                                return humanizeIdentifier(bundleID)
-                            }
-                            // Synced macOS/iPad tokens not installed on this iPhone often render blank in Label(token).
-                            if (appName == nil || appName?.isEmpty == true),
-                               (bundleID == nil || bundleID?.isEmpty == true),
-                               deviceSymbol != "iphone" {
-                                return rawHint
-                            }
-                            return nil
-                        }()
+                        // With a name, the row draws it in the app font. Without one only
+                        // Label(token) can, except for synced Mac and iPad tokens, which
+                        // often render blank on this iPhone.
+                        let titleOverride: String? = knownName ?? (deviceSymbol != "iphone" ? rawHint : nil)
 
                         let payload: ReportTokenPayload
                         let sKey: String
@@ -416,7 +364,7 @@ enum ReportActivityAggregator {
                             )
                         } else {
                             payload = .externalApp(name: rawHint, symbol: deviceSymbol)
-                            sKey = externalKey(prefix: "app", identifier: bundleID ?? rawHint)
+                            sKey = AppNameResolver.externalKey(prefix: "app", identifier: bundleID ?? keyHint)
                             roleOpt = classifyExternal(
                                 stableKey: sKey,
                                 categoryToken: catToken,
@@ -473,7 +421,7 @@ enum ReportActivityAggregator {
                             )
                         } else {
                             payload = .externalWeb(domain: resolvedDomain)
-                            sKey = externalKey(prefix: "web", identifier: resolvedDomain)
+                            sKey = AppNameResolver.externalKey(prefix: "web", identifier: resolvedDomain)
                             roleOpt = classifyExternal(
                                 stableKey: sKey,
                                 categoryToken: catToken,
@@ -501,7 +449,7 @@ enum ReportActivityAggregator {
                     let remainder = categoryActivity.totalActivityDuration - accountedCategoryDuration
                     if remainder >= 60 {
                         let fallbackTitle = (catName?.isEmpty == false ? catName! : "System Activity") + " (\(deviceLabel))"
-                        let sKey = externalKey(prefix: "catrem", identifier: "\(fallbackTitle).\(deviceLabel)")
+                        let sKey = AppNameResolver.externalKey(prefix: "catrem", identifier: "\(fallbackTitle).\(deviceLabel)")
                         if let role = classifyExternal(stableKey: sKey, categoryToken: catToken, selections: selections) {
                             recordEntry(
                                 mapKey: "\(sKey).\(deviceLabel)",
@@ -738,56 +686,47 @@ enum ReportActivityAggregator {
         return (String(format: "%.1f : 1", ratio), ratio, "Combined across all synced Screen Time devices")
     }
 
-    @ViewBuilder
     static func tokenLabel(_ payload: ReportTokenPayload, titleOverride: String? = nil) -> some View {
-        switch payload {
-        case .app(let token):
-            if let titleOverride, !titleOverride.isEmpty {
-                HStack(spacing: 12) {
-                    Label(token)
-                        .labelStyle(.iconOnly)
-                    Text(titleOverride)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(ReportBrandTheme.textPrimary)
+        let name = titleOverride?.isEmpty == false ? titleOverride : nil
+        return Group {
+            switch payload {
+            case .app(let token):
+                if let name {
+                    namedRow(name) { Label(token).labelStyle(.iconOnly) }
+                } else {
+                    Label(token).labelStyle(.titleAndIcon)
                 }
-            } else {
-                Label(token)
-                    .labelStyle(.titleAndIcon)
-            }
-        case .webDomain(let token):
-            if let titleOverride, !titleOverride.isEmpty {
-                HStack(spacing: 12) {
-                    Label(token)
-                        .labelStyle(.iconOnly)
-                    Text(titleOverride)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(ReportBrandTheme.textPrimary)
+            case .webDomain(let token):
+                if let name {
+                    namedRow(name) { Label(token).labelStyle(.iconOnly) }
+                } else {
+                    Label(token).labelStyle(.titleAndIcon)
                 }
-            } else {
-                Label(token)
-                    .labelStyle(.titleAndIcon)
-            }
-        case .externalApp(let name, let symbol):
-            HStack(spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(ReportBrandTheme.textSecondary)
-                    .frame(width: 28, height: 28)
-                Text(name)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(ReportBrandTheme.textPrimary)
-            }
-        case .externalWeb(let domain):
-            HStack(spacing: 12) {
-                Image(systemName: "globe")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(ReportBrandTheme.textSecondary)
-                    .frame(width: 28, height: 28)
-                Text(domain)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(ReportBrandTheme.textPrimary)
+            case .externalApp(let external, let symbol):
+                namedRow(external) { symbolIcon(symbol) }
+            case .externalWeb(let domain):
+                namedRow(domain) { symbolIcon("globe") }
             }
         }
+        // Also reaches the titles Apple draws inside Label(token).
+        .font(ReportBrandTheme.rowNameFont)
+        .foregroundStyle(ReportBrandTheme.textPrimary)
+        .lineLimit(1)
+        .truncationMode(.tail)
+    }
+
+    private static func namedRow<Icon: View>(_ name: String, @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: AppRowMetrics.spacing) {
+            icon()
+                .frame(width: AppRowMetrics.iconSize, height: AppRowMetrics.iconSize)
+            Text(name)
+        }
+    }
+
+    private static func symbolIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(ReportBrandTheme.textSecondary)
     }
 }
 
@@ -871,15 +810,18 @@ struct AppRoleNativeBottomSheet: View {
                         Spacer(minLength: 8)
 
                         Text(ReportActivityAggregator.formatDuration(displayDurationSeconds))
-                            .font(.subheadline.weight(.semibold))
+                            .font(ReportBrandTheme.secondaryFont(size: 15, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
 
-                    LabeledContent("Counts as") {
+                    LabeledContent {
                         Text(selectedRole.rawValue)
-                            .font(.subheadline.weight(.semibold))
+                            .font(ReportBrandTheme.secondaryFont(size: 15, weight: .semibold))
                             .foregroundStyle(selectedRole.tintColor)
+                    } label: {
+                        Text("Counts as")
+                            .font(ReportBrandTheme.secondaryFont(size: 17))
                     }
                 }
 
@@ -902,7 +844,7 @@ struct AppRoleNativeBottomSheet: View {
                                         )
 
                                     Text(option.rawValue)
-                                        .font(.body)
+                                        .font(ReportBrandTheme.secondaryFont(size: 17))
                                         .foregroundStyle(.primary)
 
                                     Spacer(minLength: 4)
@@ -924,10 +866,10 @@ struct AppRoleNativeBottomSheet: View {
                             HStack(alignment: .firstTextBaseline) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("WORK")
-                                        .font(.caption2.weight(.bold))
+                                        .font(ReportBrandTheme.captionFont(size: 11, weight: .bold))
                                         .foregroundStyle(ReportBrandTheme.workGreen)
                                     Text(ReportActivityAggregator.formatMinutes(workMinutes))
-                                        .font(.title3.weight(.bold))
+                                        .font(ReportBrandTheme.roundedMetricFont(size: 20, weight: .bold))
                                         .foregroundStyle(ReportBrandTheme.workGreen)
                                         .monospacedDigit()
                                 }
@@ -936,10 +878,10 @@ struct AppRoleNativeBottomSheet: View {
 
                                 VStack(alignment: .trailing, spacing: 2) {
                                     Text("RELAX")
-                                        .font(.caption2.weight(.bold))
+                                        .font(ReportBrandTheme.captionFont(size: 11, weight: .bold))
                                         .foregroundStyle(ReportBrandTheme.alertRed)
                                     Text(ReportActivityAggregator.formatMinutes(relaxMinutes))
-                                        .font(.title3.weight(.bold))
+                                        .font(ReportBrandTheme.roundedMetricFont(size: 20, weight: .bold))
                                         .foregroundStyle(ReportBrandTheme.alertRed)
                                         .monospacedDigit()
                                 }
@@ -972,7 +914,7 @@ struct AppRoleNativeBottomSheet: View {
                             .accessibilityValue("\(Int(workPercent.rounded())) percent work")
 
                             Text("Slide to set how much of \(ReportActivityAggregator.formatDuration(displayDurationSeconds)) counts as work (left) or relax (right).")
-                                .font(.footnote)
+                                .font(ReportBrandTheme.captionFont(size: 13))
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.vertical, 4)
@@ -991,7 +933,7 @@ struct AppRoleNativeBottomSheet: View {
                             Spacer()
 
                             Text("\(Int(workPercent.rounded()))% work")
-                                .font(.footnote.weight(.semibold))
+                                .font(ReportBrandTheme.captionFont(size: 13, weight: .semibold))
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
@@ -2491,11 +2433,15 @@ struct AppClassesReportView: View {
             let key = mergeKey(for: row)
             if let existing = totals[key] {
                 let preferNew: Bool = {
-                    if existing.row.displayTitleOverride != nil && row.displayTitleOverride == nil {
-                        return true
+                    // A token from this iPhone draws its icon; synced ones may not.
+                    func iconRank(_ candidate: ReportActivityRow) -> Int {
+                        switch candidate.payload {
+                        case .app, .webDomain: return candidate.deviceSymbol == "iphone" ? 2 : 1
+                        case .externalApp, .externalWeb: return 0
+                        }
                     }
-                    if existing.row.displayTitleOverride == nil && row.displayTitleOverride != nil {
-                        return false
+                    if iconRank(row) != iconRank(existing.row) {
+                        return iconRank(row) > iconRank(existing.row)
                     }
                     return row.durationSeconds > existing.row.durationSeconds
                 }()
@@ -2589,6 +2535,7 @@ struct AppClassesReportView: View {
             TextField("Search apps by name…", text: $query)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .font(ReportBrandTheme.secondaryFont(size: 15))
                 .foregroundStyle(ReportBrandTheme.textPrimary)
                 .accessibilityIdentifier("appClassesSearchField")
             if !query.isEmpty {

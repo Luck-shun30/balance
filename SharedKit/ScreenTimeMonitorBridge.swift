@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import SwiftUI
 
 // MARK: - Shared App Group Constants & Monitor Data Bridge
@@ -1818,4 +1819,326 @@ public enum ReportSubpageBridge {
     public static func removeObserver(_ id: UUID) {
         listeners.removeValue(forKey: id)
     }
+}
+
+// MARK: - App Name Resolution
+
+/// Metrics shared by every app, site and category row, so iPhone, iPad, Mac and web
+/// rows look the same in the host app and in the report extension.
+public enum AppRowMetrics {
+    public static let nameSize: CGFloat = 17
+    public static let iconSize: CGFloat = 28
+    public static let spacing: CGFloat = 12
+}
+
+/// One place that turns what Screen Time reports into the name shown on screen.
+///
+/// It only changes what is shown. Saved work and relax tags are keyed by
+/// `externalKey(prefix:identifier:)` over the bundle ID or `legacyNameHint`, which
+/// must keep producing the values that earlier builds produced.
+public enum AppNameResolver {
+    /// A readable name, or `nil` when neither input holds one.
+    public static func resolve(displayName: String?, bundleIdentifier: String?) -> String? {
+        let name = trimmed(displayName)
+        let bundle = trimmed(bundleIdentifier)
+
+        if !name.isEmpty, !looksLikeIdentifier(name), !isOpaque(name) {
+            return tidied(name)
+        }
+        for candidate in [bundle, name] where !candidate.isEmpty {
+            if let known = knownName(forBundleIdentifier: candidate) { return known }
+        }
+        for candidate in [name, bundle] where !candidate.isEmpty {
+            if let readable = humanize(candidate) { return readable }
+        }
+        return nil
+    }
+
+    /// For a stored string that may be a name, a bundle ID or a token.
+    public static func displayName(_ raw: String, fallback: String = "App") -> String {
+        resolve(displayName: raw, bundleIdentifier: nil) ?? fallback
+    }
+
+    // MARK: Stable keys (do not change the output of anything in this section)
+
+    public static func externalKey(prefix: String, identifier: String) -> String {
+        let hex = SHA256.hash(data: Data(identifier.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        return "token.ext.\(prefix).\(hex)"
+    }
+
+    /// The name earlier builds derived. It is still the key identifier for an app
+    /// that reports no bundle ID, so it is frozen and never shown.
+    public static func legacyNameHint(
+        displayName: String?,
+        bundleIdentifier: String?,
+        categoryName: String?,
+        deviceLabel: String
+    ) -> String {
+        if let displayName, !displayName.isEmpty {
+            return legacyLooksLikeBundleIdentifier(displayName) ? legacyHumanize(displayName) : displayName
+        }
+        if let bundleIdentifier, !bundleIdentifier.isEmpty {
+            return legacyHumanize(bundleIdentifier)
+        }
+        if let categoryName, !categoryName.isEmpty {
+            return "\(categoryName) (\(deviceLabel))"
+        }
+        return "\(deviceLabel) App"
+    }
+
+    private static func legacyLooksLikeBundleIdentifier(_ raw: String) -> Bool {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.contains("."), !value.contains(" ") else { return false }
+        let parts = value.split(separator: ".").map { $0.lowercased() }
+        guard parts.count >= 3 else { return false }
+        let prefixes: Set<String> = [
+            "com", "org", "net", "io", "app", "dev", "co", "me", "ai",
+            "edu", "gov", "us", "uk", "de", "jp", "cn", "tv", "gg", "xyz", "apple"
+        ]
+        return prefixes.contains(parts[0])
+    }
+
+    private static func legacyHumanize(_ raw: String) -> String {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.contains("."), !value.contains(" ") else { return value }
+        if value.lowercased().hasPrefix("com.nvidia.gfnpc") {
+            return "GeForce NOW"
+        }
+        let parts = value.split(separator: ".").map(String.init)
+        guard parts.count >= 3 else { return value }
+        let generic: Set<String> = [
+            "app", "mac", "ios", "client", "helper", "mall", "desktop", "launcher", "macos"
+        ]
+        func capitalized(_ part: String) -> String { part.prefix(1).uppercased() + part.dropFirst() }
+        if let last = parts.last, !generic.contains(last.lowercased()) {
+            return capitalized(last)
+        }
+        let vendor = parts[1]
+        if parts.count == 3 { return capitalized(vendor) }
+        let product = parts[2]
+        if generic.contains(product.lowercased()) || product.lowercased() == vendor.lowercased() {
+            return capitalized(vendor)
+        }
+        return "\(capitalized(vendor)) \(capitalized(product))"
+    }
+
+    // MARK: Recognition
+
+    private static let reverseDNSPrefixes: Set<String> = [
+        "com", "org", "net", "io", "app", "dev", "co", "me", "ai", "edu", "gov",
+        "us", "uk", "de", "jp", "cn", "tv", "gg", "xyz", "apple", "ru", "so", "sh", "md", "is"
+    ]
+
+    /// Trailing bundle ID parts that name a platform or a helper process, not the app.
+    private static let genericParts: Set<String> = [
+        "app", "mac", "macos", "osx", "ios", "ipad", "iphone", "mobile", "desktop", "client",
+        "helper", "launcher", "mall", "renderer", "gpu", "plugin", "agent", "shipit"
+    ]
+
+    private static func trimmed(_ raw: String?) -> String {
+        (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func matches(_ value: String, _ pattern: String) -> Bool {
+        value.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    private static func looksLikeIdentifier(_ value: String) -> Bool {
+        if value.hasPrefix("token.") { return true }
+        guard value.contains("."), !value.contains(" ") else { return false }
+        let parts = value.split(separator: ".").map(String.init)
+        if parts.count >= 2, isTeamID(parts[0]) { return true }
+        // Case sensitive on purpose: "Booking.com" and "Node.js" are names.
+        if parts.count >= 3, reverseDNSPrefixes.contains(parts[0].lowercased()) { return true }
+        return parts.count == 2 && (parts[0] == "com" || parts[0] == "org")
+    }
+
+    private static func isTeamID(_ value: String) -> Bool {
+        matches(value, "^(?=.*[0-9])(?=.*[A-Z])[A-Z0-9]{10}$")
+    }
+
+    /// UUIDs, hashes and tokens: nothing a person can read.
+    private static func isOpaque(_ value: String) -> Bool {
+        if value.hasPrefix("token.") || isTeamID(value) { return true }
+        if matches(value, "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}") { return true }
+        if matches(value, "^(?=.*[0-9])[0-9A-Fa-f]{8,}$") { return true }
+        return matches(value, "^(?=(?:.*[0-9]){4})(?=.*[A-Za-z])[A-Za-z0-9+/=]{20,}$")
+    }
+
+    /// Cleans a real name without rewording it.
+    private static func tidied(_ name: String) -> String {
+        var value = name
+        if value.count > 4, value.lowercased().hasSuffix(".app") { value = String(value.dropLast(4)) }
+        let withoutHelper = value.replacingOccurrences(
+            of: " Helper( \\([^)]*\\))?$", with: "", options: .regularExpression
+        )
+        if withoutHelper != value, namesByCompactForm[compact(withoutHelper)] != nil { value = withoutHelper }
+        // "VisualStudioCode" and "Google_Chrome" are a known name with the spaces lost.
+        if !value.contains(" "), let known = namesByCompactForm[compact(value)], known.contains(" ") {
+            return known
+        }
+        if value.contains("_") { return words(value) }
+        return value
+    }
+
+    private static func compact(_ value: String) -> String {
+        value.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    private static func knownName(forBundleIdentifier identifier: String) -> String? {
+        var parts = identifier.lowercased().split(separator: ".").map(String.init)
+        if let first = identifier.split(separator: ".").first, isTeamID(String(first)) { parts.removeFirst() }
+        while !parts.isEmpty {
+            if let name = knownNames[parts.joined(separator: ".")] { return name }
+            guard let last = parts.last,
+                  genericParts.contains(last) || matches(last, "^(v?[0-9]+|helper.*)$") else { break }
+            parts.removeLast()
+        }
+        return identifier.lowercased().hasPrefix("com.nvidia.gfnpc") ? "GeForce NOW" : nil
+    }
+
+    // MARK: Humanizing
+
+    private static func humanize(_ identifier: String) -> String? {
+        var value = identifier
+        if value.lowercased().hasSuffix(".app"), !looksLikeIdentifier(value) { value = String(value.dropLast(4)) }
+        guard !isOpaque(value) else { return nil }
+
+        var parts = value.split(separator: ".").map(String.init)
+        if parts.count > 1, isTeamID(parts[0]) { parts.removeFirst() }
+        if parts.count > 1, reverseDNSPrefixes.contains(parts[0].lowercased()) { parts.removeFirst() }
+        while parts.count > 1, let last = parts.last,
+              genericParts.contains(last.lowercased()) || isTeamID(last) || matches(last, "^v?[0-9]+$") {
+            parts.removeLast()
+        }
+        guard var best = parts.last, !isOpaque(best) else { return nil }
+        if parts.count > 1, ["pro", "beta", "lite", "free", "nightly", "dev"].contains(best.lowercased()) {
+            best = parts[parts.count - 2] + " " + best
+        }
+        let result = words(best)
+        return result.count > 1 ? result : nil
+    }
+
+    private static let brandWords: [String] = [
+        "YouTube", "GitHub", "GitLab", "LinkedIn", "WhatsApp", "TikTok", "ChatGPT", "PayPal",
+        "OneDrive", "OneNote", "FaceTime", "WeChat", "DaVinci", "iTerm", "macOS", "iCloud"
+    ]
+
+    private static let brandSpellings: [String: String] = {
+        var spellings = Dictionary(uniqueKeysWithValues: brandWords.map { ($0.lowercased(), $0) })
+        for (key, value) in ["vscode": "VS Code", "ios": "iOS", "ai": "AI", "tv": "TV",
+                             "vpn": "VPN", "pdf": "PDF", "iterm2": "iTerm", "vlc": "VLC", "obs": "OBS"] {
+            spellings[key] = value
+        }
+        return spellings
+    }()
+
+    /// Splits camelCase, `-`, `_` and trailing digits, keeping brand spellings and acronyms.
+    private static func words(_ raw: String) -> String {
+        var value = raw.replacingOccurrences(of: "[-_]+", with: " ", options: .regularExpression)
+        if let known = namesByCompactForm[compact(value)] { return known }
+
+        // Hide brand words so the camelCase rules cannot split them.
+        var hidden: [String] = []
+        for brand in brandWords where value.contains(brand) {
+            value = value.replacingOccurrences(of: brand, with: " {\(hidden.count)} ")
+            hidden.append(brand)
+        }
+        for (pattern, template) in [
+            ("([a-z]{2})([A-Z])", "$1 $2"),
+            ("([A-Z]+)([A-Z][a-z]{2})", "$1 $2"),
+            ("([A-Za-z]{3})([0-9]+)(?![A-Za-z])", "$1 $2")
+        ] {
+            value = value.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+        }
+        return value.split(separator: " ").map { piece -> String in
+            let word = String(piece)
+            if word.hasPrefix("{"), let index = Int(word.dropFirst().dropLast()), hidden.indices.contains(index) {
+                return hidden[index]
+            }
+            if let brand = brandSpellings[word.lowercased()] { return brand }
+            guard word == word.lowercased() else { return word }
+            return word.prefix(1).uppercased() + word.dropFirst()
+        }
+        .joined(separator: " ")
+    }
+
+    // MARK: Known apps
+
+    private static let namesByCompactForm: [String: String] = Dictionary(
+        (Array(knownNames.values) + ["Visual Studio Code"]).map { (compact($0), $0) },
+        uniquingKeysWith: { first, _ in first }
+    )
+
+    /// Keys are lowercased bundle IDs.
+    private static let knownNames: [String: String] = [
+        // Apple
+        "com.apple.safari": "Safari", "com.apple.mobilesafari": "Safari",
+        "com.apple.mail": "Mail", "com.apple.mobilemail": "Mail",
+        "com.apple.mobilesms": "Messages", "com.apple.ichat": "Messages",
+        "com.apple.ical": "Calendar", "com.apple.mobilecal": "Calendar",
+        "com.apple.notes": "Notes", "com.apple.mobilenotes": "Notes",
+        "com.apple.reminders": "Reminders", "com.apple.finder": "Finder",
+        "com.apple.systempreferences": "System Settings", "com.apple.preferences": "Settings",
+        "com.apple.preview": "Preview", "com.apple.textedit": "TextEdit",
+        "com.apple.terminal": "Terminal", "com.apple.activitymonitor": "Activity Monitor",
+        "com.apple.appstore": "App Store", "com.apple.facetime": "FaceTime",
+        "com.apple.music": "Music", "com.apple.tv": "TV", "com.apple.podcasts": "Podcasts",
+        "com.apple.photos": "Photos", "com.apple.mobileslideshow": "Photos",
+        "com.apple.maps": "Maps", "com.apple.ibooksx": "Books", "com.apple.ibooks": "Books",
+        "com.apple.news": "News", "com.apple.freeform": "Freeform", "com.apple.passwords": "Passwords",
+        "com.apple.quicktimeplayerx": "QuickTime Player", "com.apple.dt.xcode": "Xcode",
+        "com.apple.iphonesimulator": "Simulator", "com.apple.iwork.pages": "Pages",
+        "com.apple.iwork.numbers": "Numbers", "com.apple.iwork.keynote": "Keynote",
+        "com.apple.imovieapp": "iMovie", "com.apple.garageband10": "GarageBand",
+        "com.apple.finalcut": "Final Cut Pro", "com.apple.logic10": "Logic Pro",
+        "com.apple.shortcuts": "Shortcuts", "com.apple.calculator": "Calculator",
+        "com.apple.weather": "Weather", "com.apple.clock": "Clock", "com.apple.voicememos": "Voice Memos",
+        // Browsers
+        "com.google.chrome": "Google Chrome", "com.google.chrome.canary": "Chrome Canary",
+        "com.google.chrome.ios": "Google Chrome", "org.mozilla.firefox": "Firefox",
+        "org.mozilla.ios.firefox": "Firefox", "com.microsoft.edgemac": "Microsoft Edge",
+        "com.brave.browser": "Brave", "company.thebrowser.browser": "Arc", "company.thebrowser.dia": "Dia",
+        "com.operasoftware.opera": "Opera", "com.vivaldi.vivaldi": "Vivaldi",
+        "com.kagi.kagimacos": "Orion", "app.zen-browser.zen": "Zen",
+        // Developer tools
+        "com.microsoft.vscode": "VS Code", "com.microsoft.vscodeinsiders": "VS Code Insiders",
+        "com.todesktop.230313mzl4w4u92": "Cursor", "com.exafunction.windsurf": "Windsurf",
+        "dev.zed.zed": "Zed", "com.sublimetext.4": "Sublime Text",
+        "com.jetbrains.intellij": "IntelliJ IDEA", "com.jetbrains.pycharm": "PyCharm",
+        "com.jetbrains.webstorm": "WebStorm", "com.google.android.studio": "Android Studio",
+        "com.github.githubclient": "GitHub Desktop", "com.docker.docker": "Docker",
+        "com.postmanlabs.mac": "Postman",
+        // Terminals
+        "com.googlecode.iterm2": "iTerm", "dev.warp.warp-stable": "Warp",
+        "com.mitchellh.ghostty": "Ghostty", "net.kovidgoyal.kitty": "kitty",
+        "org.alacritty": "Alacritty", "io.alacritty": "Alacritty",
+        "com.github.wez.wezterm": "WezTerm", "com.cmuxterm.app": "cmux",
+        // AI
+        "com.anthropic.claudefordesktop": "Claude", "com.anthropic.claude": "Claude",
+        "com.openai.chat": "ChatGPT", "com.openai.codex": "Codex", "ai.perplexity.mac": "Perplexity",
+        // Communication
+        "com.tinyspeck.slackmacgap": "Slack", "com.tinyspeck.chatlyio": "Slack",
+        "com.hnc.discord": "Discord", "com.hammerandchisel.discord": "Discord",
+        "us.zoom.xos": "Zoom", "us.zoom.videomeetings": "Zoom",
+        "com.microsoft.teams": "Microsoft Teams", "com.microsoft.teams2": "Microsoft Teams",
+        "ru.keepcoder.telegram": "Telegram", "ph.telegra.telegraph": "Telegram",
+        "org.telegram.desktop": "Telegram", "net.whatsapp.whatsapp": "WhatsApp",
+        "org.whispersystems.signal-desktop": "Signal",
+        // Productivity, media and design
+        "com.spotify.client": "Spotify", "notion.id": "Notion", "md.obsidian": "Obsidian",
+        "com.figma.desktop": "Figma", "com.linear": "Linear", "com.todoist.mac.todoist": "Todoist",
+        "com.culturedcode.thingsmac": "Things", "com.1password.1password": "1Password",
+        "com.raycast.macos": "Raycast", "org.videolan.vlc": "VLC", "com.obsproject.obs-studio": "OBS",
+        "com.valvesoftware.steam": "Steam",
+        // Microsoft Office
+        "com.microsoft.word": "Microsoft Word", "com.microsoft.excel": "Microsoft Excel",
+        "com.microsoft.powerpoint": "Microsoft PowerPoint", "com.microsoft.outlook": "Microsoft Outlook",
+        "com.microsoft.onenote.mac": "Microsoft OneNote", "com.microsoft.onedrive": "OneDrive",
+        // Adobe
+        "com.adobe.photoshop": "Adobe Photoshop", "com.adobe.illustrator": "Adobe Illustrator",
+        "com.adobe.indesign": "Adobe InDesign", "com.adobe.aftereffects": "Adobe After Effects",
+        "com.adobe.premierepro": "Adobe Premiere Pro", "com.adobe.lightroomcc": "Adobe Lightroom",
+        "com.adobe.reader": "Adobe Acrobat Reader", "com.adobe.acrobat.pro": "Adobe Acrobat"
+    ]
 }

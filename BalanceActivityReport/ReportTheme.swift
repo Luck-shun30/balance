@@ -116,6 +116,9 @@ enum ReportBrandTheme {
 
     static let screenGutter: CGFloat = 20
 
+    /// App, site and category names in every report list.
+    static var rowNameFont: Font { displayFont(size: AppRowMetrics.nameSize, weight: .semibold) }
+
     static func displayFont(size: CGFloat, weight: Font.Weight = .bold) -> Font {
         ReportFontRegistration.registerFontsIfNeeded()
         let fontName: String
