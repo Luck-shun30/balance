@@ -206,6 +206,11 @@ public enum BrandTheme {
         secondaryFont(size: size, weight: weight).monospacedDigit()
     }
 
+    /// App, site and category names in every host list.
+    public static var rowNameFont: Font {
+        displayFont(size: AppRowMetrics.nameSize, weight: .semibold)
+    }
+
     /// Caption font for labels, secondary notes, and metadata (Inter)
     public static func captionFont(size: CGFloat = 13, weight: Font.Weight = .regular) -> Font {
         secondaryFont(size: size, weight: weight)

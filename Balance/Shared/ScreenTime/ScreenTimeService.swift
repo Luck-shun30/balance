@@ -511,14 +511,11 @@ public struct SystemTokenRowLabel: View {
         #if canImport(FamilyControls) && os(iOS)
         if screenTimeService.systemAuthorizationApproved {
             if let appToken = screenTimeService.appTokensByStableID[tokenID] {
-                Label(appToken)
-                    .labelStyle(.titleAndIcon)
+                tokenRow(Label(appToken))
             } else if let catToken = screenTimeService.categoryTokensByStableID[tokenID] {
-                Label(catToken)
-                    .labelStyle(.titleAndIcon)
+                tokenRow(Label(catToken))
             } else if let webToken = screenTimeService.webDomainTokensByStableID[tokenID] {
-                Label(webToken)
-                    .labelStyle(.titleAndIcon)
+                tokenRow(Label(webToken))
             } else {
                 fallbackRow
             }
@@ -530,21 +527,32 @@ public struct SystemTokenRowLabel: View {
         #endif
     }
 
+    /// The host cannot read a token's name, so Apple's label is styled to match.
+    private func tokenRow<Content: View>(_ label: Content) -> some View {
+        label
+            .labelStyle(.titleAndIcon)
+            .font(BrandTheme.rowNameFont)
+            .foregroundStyle(BrandTheme.textPrimary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
     private var fallbackRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: AppRowMetrics.spacing) {
             Image(systemName: fallbackSymbol)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(tintColor)
-                .frame(width: 34, height: 34)
+                .frame(width: AppRowMetrics.iconSize, height: AppRowMetrics.iconSize)
                 .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(tintColor.opacity(0.14))
                 )
 
-            Text(fallbackName)
-                .font(BrandTheme.displayFont(size: 15, weight: .semibold))
+            Text(AppNameResolver.displayName(fallbackName))
+                .font(BrandTheme.rowNameFont)
                 .foregroundStyle(BrandTheme.textPrimary)
                 .lineLimit(1)
+                .truncationMode(.tail)
         }
     }
 }
