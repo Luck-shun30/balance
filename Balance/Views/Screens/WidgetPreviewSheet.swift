@@ -48,6 +48,13 @@ public struct WidgetPreviewSheet: View {
                             Text("Keep your daily focus and rest rhythm at a glance.")
                                 .font(BrandTheme.captionFont(size: 13, weight: .regular))
                                 .foregroundStyle(BrandTheme.textSecondary)
+
+                            if store.preferences.activeDataSource == .liveScreenTime {
+                                Text("While Moiety is closed, iOS sends widgets Screen Time in steps, so they show approximate totals. App splits and time on other devices may be missing. Open Moiety for the full report.")
+                                    .font(BrandTheme.captionFont(size: 12, weight: .regular))
+                                    .foregroundStyle(BrandTheme.textSecondary)
+                                    .multilineTextAlignment(.center)
+                            }
                         }
                         .padding(.top, 8)
 

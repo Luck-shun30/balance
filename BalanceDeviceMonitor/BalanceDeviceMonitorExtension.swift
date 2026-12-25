@@ -8,13 +8,9 @@ import WidgetKit
 final class BalanceDeviceMonitorExtension: DeviceActivityMonitor {
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
-        ScreenTimeMonitorBridge.recordIntervalStart(at: Date())
-        WidgetCenter.shared.reloadAllTimelines()
-    }
-
-    override func intervalDidEnd(for activity: DeviceActivityName) {
-        super.intervalDidEnd(for: activity)
-        WidgetCenter.shared.reloadAllTimelines()
+        reloadWidgetsIfLogChanges {
+            ScreenTimeMonitorBridge.recordIntervalStart(at: Date())
+        }
     }
 
     override func eventDidReachThreshold(
@@ -22,10 +18,21 @@ final class BalanceDeviceMonitorExtension: DeviceActivityMonitor {
         activity: DeviceActivityName
     ) {
         super.eventDidReachThreshold(event, activity: activity)
-        ScreenTimeMonitorBridge.recordThresholdReached(
-            eventName: event.rawValue,
-            at: Date()
-        )
-        WidgetCenter.shared.reloadAllTimelines()
+        reloadWidgetsIfLogChanges {
+            ScreenTimeMonitorBridge.recordThresholdReached(
+                eventName: event.rawValue,
+                at: Date()
+            )
+        }
+    }
+
+    /// Several schedules start together, and restarting them replays past milestones.
+    /// Reload only for new numbers, because WidgetKit limits reloads per day.
+    private func reloadWidgetsIfLogChanges(_ record: () -> Void) {
+        let before = ScreenTimeMonitorBridge.loadLog()
+        record()
+        if ScreenTimeMonitorBridge.loadLog() != before {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 }

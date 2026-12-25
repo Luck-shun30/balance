@@ -690,6 +690,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var isOverGoalWarning: Bool
     public var hourlySplits: [WidgetCompactBucket]
     public var sevenDaySplits: [WidgetCompactBucket]
+    public var baseline: WidgetTotalsBaseline?
 
     public init(
         generatedAt: Date = Date(),
@@ -711,7 +712,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         goalProgressFraction: Double? = 0.8,
         isOverGoalWarning: Bool = false,
         hourlySplits: [WidgetCompactBucket] = [],
-        sevenDaySplits: [WidgetCompactBucket] = []
+        sevenDaySplits: [WidgetCompactBucket] = [],
+        baseline: WidgetTotalsBaseline? = nil
     ) {
         self.generatedAt = generatedAt
         self.lastUpdatedAt = lastUpdatedAt
@@ -733,6 +735,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.isOverGoalWarning = isOverGoalWarning
         self.hourlySplits = hourlySplits
         self.sevenDaySplits = sevenDaySplits
+        self.baseline = baseline
     }
 
     public static let sample = WidgetSnapshot(
@@ -842,20 +845,20 @@ public enum DurationFormatting {
     }
 
     public static func formatRatio(workSeconds: Int, relaxSeconds: Int) -> (display: String, numeric: Double?, explanation: String) {
+        let display = SharedRatioFormat.display(workSeconds: workSeconds, relaxSeconds: relaxSeconds)
         if workSeconds <= 0 && relaxSeconds <= 0 {
-            return ("—", nil, "No activity yet.")
+            return (display, nil, "No activity yet.")
         }
         if relaxSeconds <= 0 {
-            return ("—", nil, "No relax time recorded yet, so a ratio is not available.")
+            return (display, nil, "No relax time recorded yet, so a ratio is not available.")
         }
         let ratio = Double(workSeconds) / Double(relaxSeconds)
         if workSeconds == 0 {
-            return ("0.0 : 1", 0.0, "Relax time recorded with no work time yet.")
+            return (display, 0.0, "Relax time recorded with no work time yet.")
         }
         if ratio < 0.1 {
-            return ("< 0.1 : 1", ratio, "Work time is less than one-tenth of relax time.")
+            return (display, ratio, "Work time is less than one-tenth of relax time.")
         }
-        let rounded = (ratio * 10.0).rounded() / 10.0
-        return (String(format: "%.1f : 1", rounded), ratio, "Work minutes divided by relax minutes.")
+        return (display, ratio, "Work minutes divided by relax minutes.")
     }
 }

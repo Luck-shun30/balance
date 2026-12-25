@@ -31,12 +31,29 @@ public enum ScreenTimeSharedConstants {
     public static let multiDeviceSnapshotsDefaultsKey = "com.projectstreak.workrelaxratio.multiDeviceSnapshots.v1"
     public static let hostConfigDefaultsKey = "com.projectstreak.workrelaxratio.hostConfig.v1"
 
-    /// Up to 20 events per activity (Apple's DeviceActivityCenter per-schedule cap).
-    /// High-density 1-10m early milestones ensure physical device testing reflects activity immediately.
-    public static let monitoringMilestonesMinutes: [Int] = [
-        1, 2, 3, 5, 8, 10, 15, 20, 25, 30,
-        45, 60, 75, 90, 120, 150, 180, 240, 300, 360
+    /// Cumulative minutes that wake the monitor, one inner list per DeviceActivity schedule.
+    /// Apple caps an app at 20 monitored activities and publishes no cap on events per activity,
+    /// so each schedule stays at 20 events or fewer and Work plus Relax use six activities.
+    /// Steps widen through the day because every wake also spends WidgetKit's daily reload
+    /// budget (typically 40 to 70). The daily schedule ends at 23:59, so 23 hours is the last
+    /// whole-hour step it can reach.
+    public static let monitoringMilestoneTiers: [[Int]] = [
+        [1, 2, 3, 5, 8, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 75, 90, 105, 120],
+        [135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345, 360, 390, 420, 450, 480],
+        [510, 540, 570, 600, 630, 660, 690, 720, 780, 840, 900, 960, 1020, 1080, 1140, 1200, 1260, 1320, 1380]
     ]
+
+    /// The first tier keeps the original activity name, so an update replaces the old schedule.
+    public static func monitoringActivityName(base: String, tier: Int) -> String {
+        tier == 0 ? base : "\(base).tier\(tier + 1)"
+    }
+
+    /// Every activity name the app has ever registered, for a clean restart.
+    public static var allMonitoringActivityNames: [String] {
+        [legacyDailyActivityName] + [workDailyActivityName, relaxDailyActivityName].flatMap { base in
+            monitoringMilestoneTiers.indices.map { monitoringActivityName(base: base, tier: $0) }
+        }
+    }
 }
 
 public enum MonitorSampleKind: String, Codable, Sendable {
@@ -629,6 +646,184 @@ public enum SharedHostConfigBridge {
         }
 
         return SharedHostConfigPayload()
+    }
+}
+
+// MARK: - Live Widget Totals (app snapshot + background monitor)
+
+/// The one ratio format used by the app's own screens and the widgets.
+public enum SharedRatioFormat {
+    public static func display(workSeconds: Int, relaxSeconds: Int) -> String {
+        guard relaxSeconds > 0 else { return "—" }
+        guard workSeconds > 0 else { return "0.0 : 1" }
+        let ratio = Double(workSeconds) / Double(relaxSeconds)
+        if ratio < 0.1 { return "< 0.1 : 1" }
+        return String(format: "%.1f : 1", (ratio * 10.0).rounded() / 10.0)
+    }
+}
+
+/// The one goal sentence used by the app's own screens and the widgets.
+public enum SharedGoalCopy {
+    public static let workTargetType = "dailyWorkTarget"
+    public static let relaxCeilingType = "dailyRelaxCeiling"
+    public static let ratioRangeType = "workToRelaxRatioRange"
+
+    /// `ratio` is unrounded. Pass nil when there is no relax time to compare against.
+    public static func detail(
+        typeRaw: String,
+        targetMinutes: Int,
+        minRatio: Double,
+        maxRatio: Double,
+        workMinutes: Int,
+        relaxMinutes: Int,
+        ratio: Double?
+    ) -> String? {
+        let target = max(1, targetMinutes)
+        switch typeRaw {
+        case workTargetType:
+            if workMinutes < target {
+                return "You have \(duration(target - workMinutes)) left to reach today’s work target."
+            }
+            if workMinutes == target {
+                return "You reached today’s work target of \(duration(target))."
+            }
+            return "You reached today’s work target with \(duration(workMinutes - target)) above your \(duration(target)) goal."
+        case relaxCeilingType:
+            if relaxMinutes > target {
+                return "You are \(duration(relaxMinutes - target)) over your relax limit today."
+            }
+            return "You have \(duration(target - relaxMinutes)) remaining under your \(duration(target)) relax ceiling."
+        case ratioRangeType:
+            let low = min(minRatio, maxRatio)
+            let high = max(minRatio, maxRatio)
+            guard let ratio else {
+                return "No relax time recorded yet, so a ratio is not available to compare against \(String(format: "%.1f : 1 – %.1f : 1", low, high))."
+            }
+            if ratio < low {
+                return String(format: "Current ratio (%.1f : 1) is below your %.1f : 1 minimum target.", ratio, low)
+            }
+            if ratio > high {
+                return String(format: "Current ratio (%.1f : 1) is above your %.1f : 1 upper target.", ratio, high)
+            }
+            return String(format: "Current ratio (%.1f : 1) is within your %.1f : 1 to %.1f : 1 target range.", ratio, low, high)
+        default:
+            return nil
+        }
+    }
+
+    private static func duration(_ minutes: Int) -> String {
+        let hours = minutes / 60
+        let rest = minutes % 60
+        if hours == 0 { return "\(rest)m" }
+        return rest == 0 ? "\(hours)h" : "\(hours)h \(rest)m"
+    }
+}
+
+/// Stored with the widget snapshot. It says which part of the day's totals did not come from
+/// the background monitor, so the widget can add newer monitor minutes without counting twice.
+public struct WidgetTotalsBaseline: Codable, Equatable, Sendable {
+    public static let sampleSource = "sampleData"
+    public static let liveSource = "liveScreenTime"
+
+    public var dayKey: String
+    public var dataSourceRaw: String
+    /// Signed: a manual correction can be larger than the time recorded so far.
+    public var workSecondsWithoutMonitor: Int
+    public var relaxSecondsWithoutMonitor: Int
+    /// False when the app already used totals that replace the monitor for this day.
+    public var addsMonitorMinutes: Bool
+
+    public init(
+        dayKey: String,
+        dataSourceRaw: String,
+        workSecondsWithoutMonitor: Int,
+        relaxSecondsWithoutMonitor: Int,
+        addsMonitorMinutes: Bool
+    ) {
+        self.dayKey = dayKey
+        self.dataSourceRaw = dataSourceRaw
+        self.workSecondsWithoutMonitor = workSecondsWithoutMonitor
+        self.relaxSecondsWithoutMonitor = relaxSecondsWithoutMonitor
+        self.addsMonitorMinutes = addsMonitorMinutes
+    }
+}
+
+public struct WidgetLiveTotals: Equatable, Sendable {
+    public var workSeconds: Int
+    public var relaxSeconds: Int
+    /// Nil when nothing has been recorded on this day yet.
+    public var updatedAt: Date?
+    /// True when any of the time comes from monitor milestones, which arrive in steps.
+    public var isApproximate: Bool
+    public var isNewDay: Bool
+
+    public var workMinutes: Int { Int((Double(workSeconds) / 60.0).rounded()) }
+    public var relaxMinutes: Int { Int((Double(relaxSeconds) / 60.0).rounded()) }
+    public var ratioDisplay: String {
+        SharedRatioFormat.display(workSeconds: workSeconds, relaxSeconds: relaxSeconds)
+    }
+    public var unroundedRatio: Double? {
+        relaxSeconds > 0 ? Double(workSeconds) / Double(relaxSeconds) : nil
+    }
+}
+
+public enum WidgetLiveTotalsResolver {
+    /// Totals to show at `date`. Nil means the app's own snapshot is still the best answer.
+    public static func resolve(
+        baseline: WidgetTotalsBaseline,
+        snapshotUpdatedAt: Date?,
+        monitorLog: MonitorDailyLog?,
+        adjustmentsByDayKey: [String: SharedDayAdjustment],
+        at date: Date,
+        calendar: Calendar = .current
+    ) -> WidgetLiveTotals? {
+        guard baseline.dataSourceRaw != WidgetTotalsBaseline.sampleSource else { return nil }
+        let today = ScreenTimeMonitorBridge.dayKey(for: date, calendar: calendar)
+        guard baseline.dayKey <= today else { return nil }
+
+        let isLive = baseline.dataSourceRaw == WidgetTotalsBaseline.liveSource
+        let log = isLive && monitorLog?.dayKey == today ? monitorLog : nil
+        let isNewDay = baseline.dayKey != today
+
+        let baseWork: Int
+        let baseRelax: Int
+        if isNewDay {
+            let adjustment = adjustmentsByDayKey[today] ?? SharedDayAdjustment()
+            baseWork = adjustment.workSeconds
+            baseRelax = adjustment.relaxSeconds
+        } else {
+            guard log != nil, baseline.addsMonitorMinutes else { return nil }
+            baseWork = baseline.workSecondsWithoutMonitor
+            baseRelax = baseline.relaxSecondsWithoutMonitor
+        }
+
+        let monitorWork = (log?.highestWorkMinutes ?? 0) * 60
+        let monitorRelax = (log?.highestRelaxMinutes ?? 0) * 60
+        let hasMonitorTime = monitorWork + monitorRelax > 0
+        let candidates = [isNewDay ? nil : snapshotUpdatedAt, hasMonitorTime ? log?.lastUpdatedAt : nil]
+
+        return WidgetLiveTotals(
+            workSeconds: max(0, baseWork + monitorWork),
+            relaxSeconds: max(0, baseRelax + monitorRelax),
+            updatedAt: candidates.compactMap { $0 }.max(),
+            isApproximate: hasMonitorTime,
+            isNewDay: isNewDay
+        )
+    }
+
+    /// Day keys and short labels for the seven days that end on `date`, oldest first.
+    public static func lastSevenDays(
+        endingAt date: Date,
+        calendar: Calendar = .current
+    ) -> [(dayKey: String, label: String)] {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "MMM d"
+        return (0..<7).reversed().compactMap { offset in
+            guard let day = calendar.date(byAdding: .day, value: -offset, to: date) else { return nil }
+            return (ScreenTimeMonitorBridge.dayKey(for: day, calendar: calendar), formatter.string(from: day))
+        }
     }
 }
 
