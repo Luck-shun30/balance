@@ -109,15 +109,15 @@ public enum ScreenTimePermissionState: String, Codable, CaseIterable, Sendable {
     public var userGuidance: String {
         switch self {
         case .notDetermined:
-            return "Ballast uses Screen Time to add up your Work and Relax time. iOS will ask whether to give Ballast access."
+            return "Moiety uses Screen Time to add up your Work and Relax time. iOS will ask whether to give Moiety access."
         case .authorized:
             return "Screen Time access is active for this device. iOS delivers updated activity snapshots periodically."
         case .denied:
-            return "Ballast cannot read Screen Time because access was declined. Try again to see the iOS prompt, or log time by hand."
+            return "Moiety cannot read Screen Time because access was declined. Try again to see the iOS prompt, or log time by hand."
         case .restricted:
             return "Screen Time authorization is restricted on this device by system or parental settings."
         case .simulatorOrEntitlementUnavailable:
-            return "iOS could not turn on Screen Time access for Ballast. Try again, or log time by hand."
+            return "iOS could not turn on Screen Time access for Moiety. Try again, or log time by hand."
         }
     }
 }

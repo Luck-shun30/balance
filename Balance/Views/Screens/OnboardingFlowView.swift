@@ -537,7 +537,7 @@ public struct OnboardingFlowView: View {
                     onboardingGuaranteeRow(
                         icon: "lock.shield.fill",
                         title: "Stays on this device",
-                        subtitle: "Ballast adds up your time on your device and does not send it anywhere."
+                        subtitle: "Moiety adds up your time on your device and does not send it anywhere."
                     )
 
                     Divider().overlay(BrandTheme.divider)
