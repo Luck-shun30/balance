@@ -117,7 +117,7 @@ extension WidgetSnapshot {
             isOverGoalWarning: isOverGoalWarning,
             isStale: showsStaleBadge,
             lastUpdatedAt: lastUpdatedAt,
-            scopeLabel: dataSource == "liveScreenTime" ? "This iPhone" : nil,
+            scopeLabel: WidgetFaceData.scopeLabel(dataSource: dataSource),
             hidesValues: privacyMode == .hiddenValues,
             hourly: hourlySplits.map {
                 WidgetFaceSplit(id: $0.id, label: $0.label, workMinutes: $0.workMinutes, relaxMinutes: $0.relaxMinutes)

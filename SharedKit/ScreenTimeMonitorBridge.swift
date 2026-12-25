@@ -3,6 +3,9 @@ import os
 import Foundation
 import CryptoKit
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - Shared App Group Constants & Monitor Data Bridge
 
@@ -1394,11 +1397,26 @@ public struct WidgetFaceData: Equatable, Sendable {
         return isStale ? "Stale • \(time)" : "Updated \(time)"
     }
 
-    public func updatedText(includeScope: Bool) -> String {
-        guard includeScope, hasActivity, let scopeLabel, !scopeLabel.isEmpty else {
-            return updatedText
-        }
-        return "\(scopeLabel) • \(updatedText)"
+    /// The widget can only count the device it runs on, while the app also adds
+    /// synced devices, so live numbers say which device they cover.
+    public static func scopeLabel(dataSource: String, isPad: Bool = isPadDevice) -> String? {
+        guard dataSource == "liveScreenTime" else { return nil }
+        return isPad ? "This iPad" : "This iPhone"
+    }
+
+    public static var isPadDevice: Bool {
+        #if canImport(UIKit)
+        return UITraitCollection.current.userInterfaceIdiom == .pad
+        #else
+        return false
+        #endif
+    }
+
+    /// Small face header: the scope takes the place of the title.
+    public var compactTitle: String { scopeLabel?.uppercased() ?? "DAILY RATIO" }
+
+    public var titleAccessibilityLabel: String {
+        ["Daily ratio", scopeLabel].compactMap { $0 }.joined(separator: ", ")
     }
 
     public var updatedSymbol: String {
@@ -1503,19 +1521,17 @@ public struct BalanceWidgetFaceBar: View {
 public struct BalanceWidgetUpdatedLabel: View {
     public let face: WidgetFaceData
     public var size: CGFloat
-    public var includeScope: Bool
 
-    public init(face: WidgetFaceData, size: CGFloat = 9, includeScope: Bool = false) {
+    public init(face: WidgetFaceData, size: CGFloat = 9) {
         self.face = face
         self.size = size
-        self.includeScope = includeScope
     }
 
     public var body: some View {
         HStack(spacing: 3) {
             Image(systemName: face.updatedSymbol)
                 .font(.system(size: size - 1))
-            Text(face.updatedText(includeScope: includeScope))
+            Text(face.updatedText)
                 .font(BalanceWidgetFaceTheme.label(size: size, weight: .regular).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -1546,7 +1562,8 @@ public struct BalanceWidgetSmallFace: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                Text("DAILY RATIO")
+                Text(face.compactTitle)
+                    .accessibilityLabel(face.titleAccessibilityLabel)
                     .font(BalanceWidgetFaceTheme.label(size: 9))
                     .tracking(1.0)
                     .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
@@ -1607,7 +1624,8 @@ public struct BalanceWidgetMediumFace: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Text("DAILY RATIO • \(face.dateLabel.uppercased())")
+                Text("\(face.compactTitle) • \(face.dateLabel.uppercased())")
+                    .accessibilityLabel("\(face.titleAccessibilityLabel), \(face.dateLabel)")
                     .font(BalanceWidgetFaceTheme.label(size: 9))
                     .tracking(1.0)
                     .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
@@ -1649,7 +1667,7 @@ public struct BalanceWidgetMediumFace: View {
                             .minimumScaleFactor(0.75)
                     }
 
-                    BalanceWidgetUpdatedLabel(face: face, size: 9, includeScope: true)
+                    BalanceWidgetUpdatedLabel(face: face, size: 9)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1726,7 +1744,8 @@ public struct BalanceWidgetLargeFace: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
-                Text("DAILY RATIO")
+                Text(face.scopeLabel.map { "DAILY RATIO • \($0.uppercased())" } ?? "DAILY RATIO")
+                    .accessibilityLabel(face.titleAccessibilityLabel)
                     .font(BalanceWidgetFaceTheme.label(size: 11))
                     .tracking(1.2)
                     .foregroundStyle(BalanceWidgetFaceTheme.textSecondary)
@@ -1824,7 +1843,7 @@ public struct BalanceWidgetLargeFace: View {
 
                 Spacer()
 
-                BalanceWidgetUpdatedLabel(face: face, size: 10, includeScope: true)
+                BalanceWidgetUpdatedLabel(face: face, size: 10)
             }
         }
         .padding(18)
