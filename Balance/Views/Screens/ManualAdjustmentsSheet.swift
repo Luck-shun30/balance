@@ -267,7 +267,7 @@ public struct ManualAdjustmentsSheet: View {
                     displayedComponents: [.date]
                 )
                 .labelsHidden()
-                .colorScheme(.dark)
+                .tint(BrandTheme.accentBlue)
             }
             .padding(10)
             .background(

@@ -1719,6 +1719,7 @@ struct DailyBalanceReportView: View {
                     }()
                     let foreground: Color = {
                         guard isSelected else { return ReportBrandTheme.textSecondary }
+                        if scope == .other { return ReportBrandTheme.textPrimary }
                         return (scope == .work && colorScheme == .dark) ? .black : .white
                     }()
 
@@ -1733,6 +1734,14 @@ struct DailyBalanceReportView: View {
                             .background(
                                 Capsule().fill(isSelected ? scopeTint(scope) : ReportBrandTheme.surfaceGraphite)
                             )
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    isSelected && scope == .other
+                                        ? ReportBrandTheme.textPrimary.opacity(0.28)
+                                        : Color.clear,
+                                    lineWidth: 1
+                                )
+                            )
                     }
                     .buttonStyle(.plain)
                 }
@@ -1745,7 +1754,8 @@ struct DailyBalanceReportView: View {
         case .all: return ReportBrandTheme.accentBlue
         case .work: return ReportBrandTheme.workGreen
         case .relax: return ReportBrandTheme.alertRed
-        case .other: return ReportBrandTheme.textSecondary
+        // No signal color: use the neutral selected fill from the App Classes chips.
+        case .other: return ReportBrandTheme.textPrimary.opacity(0.14)
         }
     }
 
