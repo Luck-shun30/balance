@@ -190,6 +190,7 @@ public struct ManualAdjustmentsSheet: View {
                     title: "WORK",
                     icon: "briefcase.fill",
                     color: BrandTheme.workGreen,
+                    selectedInk: selectedInk(for: .work),
                     isSelected: selectedClass == .work
                 ) {
                     HapticManager.selection()
@@ -204,6 +205,7 @@ public struct ManualAdjustmentsSheet: View {
                     title: "RELAX",
                     icon: "cup.and.saucer.fill",
                     color: BrandTheme.alertRed,
+                    selectedInk: selectedInk(for: .relax),
                     isSelected: selectedClass == .relax
                 ) {
                     HapticManager.selection()
@@ -230,7 +232,7 @@ public struct ManualAdjustmentsSheet: View {
                                 .font(BrandTheme.captionFont(size: 12, weight: isSelected ? .bold : .medium))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
-                                .foregroundStyle(isSelected ? Color.white : BrandTheme.textSecondary)
+                                .foregroundStyle(isSelected ? selectedInk(for: selectedClass) : BrandTheme.textSecondary)
                                 .background(
                                     Capsule().fill(
                                         isSelected
@@ -285,6 +287,7 @@ public struct ManualAdjustmentsSheet: View {
                     displayedComponents: [.date]
                 )
                 .labelsHidden()
+                .tint(BrandTheme.accentBlue)
             }
             .padding(10)
             .background(
@@ -309,7 +312,12 @@ public struct ManualAdjustmentsSheet: View {
         .telemetryCard(padding: 18, cornerRadius: 24)
     }
 
-    private func categoryButton(title: String, icon: String, color: Color, isSelected: Bool, action: @escaping () -> Void) -> some View {
+    /// Work green needs dark ink to stay readable, as in the App Classes chips.
+    private func selectedInk(for category: AdjustableClass) -> Color {
+        category == .work ? BrandTheme.midnightFixed : BrandTheme.whiteFixed
+    }
+
+    private func categoryButton(title: String, icon: String, color: Color, selectedInk: Color, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
@@ -319,7 +327,7 @@ public struct ManualAdjustmentsSheet: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .foregroundStyle(isSelected ? Color.white : BrandTheme.textSecondary)
+            .foregroundStyle(isSelected ? selectedInk : BrandTheme.textSecondary)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(isSelected ? color : BrandTheme.raisedSurface)
