@@ -1003,10 +1003,11 @@ public struct FullScreenTimeReportView: View {
                 HStack(spacing: 8) {
                     ForEach(["All", "Work", "Relax", "Other"], id: \.self) { scope in
                         let isSelected = (selectedScope == scope)
-                        let tint: Color = switch scope {
+                        // "Other" has no signal color, so it uses the neutral selected style.
+                        let tint: Color? = switch scope {
                         case "Work": BrandTheme.workGreen
                         case "Relax": BrandTheme.alertRed
-                        case "Other": BrandTheme.textSecondary
+                        case "Other": nil
                         default: BrandTheme.accentBlue
                         }
                         filterPill(
@@ -1104,14 +1105,19 @@ public struct FullScreenTimeReportView: View {
         .scrollContentBackground(.hidden)
     }
 
-    private func filterPill(title: String, isSelected: Bool, tint: Color, darkText: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func filterPill(title: String, isSelected: Bool, tint: Color?, darkText: Bool, action: @escaping () -> Void) -> some View {
+        let isNeutral = isSelected && tint == nil
+        let selectedText = tint == nil ? BrandTheme.textPrimary : (darkText ? Color.black : Color.white)
+        let selectedFill = tint ?? BrandTheme.textPrimary.opacity(0.14)
+
+        return Button(action: action) {
             Text(title)
                 .font(BrandTheme.captionFont(size: 12, weight: isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected ? (darkText ? Color.black : Color.white) : BrandTheme.textSecondary)
+                .foregroundStyle(isSelected ? selectedText : BrandTheme.textSecondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(isSelected ? tint : BrandTheme.surfaceGraphite))
+                .background(Capsule().fill(isSelected ? selectedFill : BrandTheme.surfaceGraphite))
+                .overlay(Capsule().strokeBorder(isNeutral ? BrandTheme.textPrimary.opacity(0.28) : Color.clear, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
