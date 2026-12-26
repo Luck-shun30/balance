@@ -295,7 +295,7 @@ public struct ManualAdjustmentsSheet: View {
     }
 
     /// Work green needs dark ink to stay readable, as in the App Classes chips.
-    private func selectedInk(for category: AppCategoryClass) -> Color {
+    private func selectedInk(for category: AdjustableClass) -> Color {
         category == .work ? BrandTheme.midnightFixed : BrandTheme.whiteFixed
     }
 
