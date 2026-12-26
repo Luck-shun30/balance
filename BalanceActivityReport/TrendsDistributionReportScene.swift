@@ -407,7 +407,7 @@ struct TrendsDistributionReportView: View {
                 } label: {
                     Text(win.rawValue)
                         .font(ReportBrandTheme.captionFont(size: 13, weight: isSelected ? .bold : .medium))
-                        .foregroundStyle(isSelected ? Color.white : ReportBrandTheme.textSecondary)
+                        .foregroundStyle(isSelected ? BalanceDesign.onAction : ReportBrandTheme.textSecondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
                         .background(

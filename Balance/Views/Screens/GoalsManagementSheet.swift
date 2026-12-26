@@ -604,7 +604,7 @@ public struct GoalEditorDialogView: View {
                                 .font(BrandTheme.displayFont(size: 15, weight: .bold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
-                                .foregroundStyle(Color.white)
+                                .foregroundStyle(BalanceDesign.onAction)
                                 .background(Capsule().fill(BrandTheme.accentBlue))
                         }
                         .buttonStyle(PressStyle())

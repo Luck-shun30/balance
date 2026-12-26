@@ -312,9 +312,9 @@ public struct ManualAdjustmentsSheet: View {
         .telemetryCard(padding: 18, cornerRadius: 24)
     }
 
-    /// Work green needs dark ink to stay readable, as in the App Classes chips.
+    /// Text on work green follows the design rule. Relax red keeps white.
     private func selectedInk(for category: AdjustableClass) -> Color {
-        category == .work ? BrandTheme.midnightFixed : BrandTheme.whiteFixed
+        category == .work ? BalanceDesign.onAction : BrandTheme.whiteFixed
     }
 
     private func categoryButton(title: String, icon: String, color: Color, selectedInk: Color, isSelected: Bool, action: @escaping () -> Void) -> some View {
@@ -356,7 +356,7 @@ public struct ManualAdjustmentsSheet: View {
                     .font(BrandTheme.displayFont(size: 16, weight: .bold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(BalanceDesign.onAction)
                     .background(Capsule().fill(BrandTheme.accentBlue))
             }
             .buttonStyle(PressStyle(scaleAmount: 0.96))

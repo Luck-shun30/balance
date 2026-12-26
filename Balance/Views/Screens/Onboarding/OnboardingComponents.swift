@@ -213,7 +213,7 @@ struct OnboardingChipButton: View {
                 if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)) }
                 Text(title).font(BrandTheme.telemetryFont(size: 12, weight: .bold))
             }
-            .foregroundStyle(isSelected ? Color.white : BrandTheme.textPrimary)
+            .foregroundStyle(isSelected ? BalanceDesign.onAction : BrandTheme.textPrimary)
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
             .background(Capsule().fill(isSelected ? tint : BrandTheme.surfaceGraphite))

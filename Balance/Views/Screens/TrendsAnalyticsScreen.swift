@@ -179,7 +179,7 @@ public struct TrendsAnalyticsScreen: View {
                 } label: {
                     Text(preset.shortTitle)
                         .font(BrandTheme.displayFont(size: 12, weight: isSelected ? .bold : .medium))
-                        .foregroundStyle(isSelected ? Color.white : BrandTheme.textSecondary)
+                        .foregroundStyle(isSelected ? BalanceDesign.onAction : BrandTheme.textSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity)

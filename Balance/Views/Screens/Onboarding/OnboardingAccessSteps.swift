@@ -91,7 +91,7 @@ struct OnboardingPermissionStep: View {
                 } label: {
                     HStack(spacing: 10) {
                         if isRequesting {
-                            ProgressView().tint(Color.white)
+                            ProgressView().tint(isDenied ? Color.white : BalanceDesign.onAction)
                         } else {
                             Image(systemName: "lock.open.fill").font(.system(size: 15, weight: .bold))
                         }
@@ -101,7 +101,7 @@ struct OnboardingPermissionStep: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(isDenied ? Color.white : BalanceDesign.onAction)
                     .background(Capsule().fill(isDenied ? BrandTheme.alertRed : BrandTheme.accentBlue))
                 }
                 .buttonStyle(PressStyle())
@@ -210,7 +210,7 @@ struct OnboardingAppsStep: View {
                 .font(BrandTheme.displayFont(size: 14, weight: .bold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
-                .foregroundStyle(isWork ? Color.black : Color.white)
+                .foregroundStyle(isWork ? BalanceDesign.onAction : Color.white)
                 .background(Capsule().fill(color))
         }
         .buttonStyle(PressStyle())

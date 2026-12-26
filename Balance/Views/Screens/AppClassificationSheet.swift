@@ -447,7 +447,7 @@ public struct AppClassificationSheet: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
-            .foregroundStyle(isSelected ? BrandTheme.midnightFixed : BrandTheme.textPrimary)
+            .foregroundStyle(isSelected ? BalanceDesign.onAction : BrandTheme.textPrimary)
             .padding(.horizontal, 6)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity)

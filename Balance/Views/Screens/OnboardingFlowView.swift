@@ -241,7 +241,7 @@ public struct OnboardingFlowView: View {
                     .font(BrandTheme.displayFont(size: 15, weight: .bold))
                     .tracking(0.5)
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(BalanceDesign.onAction)
                     .background(Capsule().fill(BrandTheme.accentBlue))
             }
             .buttonStyle(PressStyle(scaleAmount: 0.96))

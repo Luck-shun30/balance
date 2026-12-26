@@ -989,7 +989,6 @@ struct DailyBalanceReportScene: DeviceActivityReportScene {
 }
 
 struct DailyBalanceReportView: View {
-    @Environment(\.colorScheme) private var colorScheme
     let configuration: DailyBalanceReportConfiguration
 
     @State private var navPath: [String] = []
@@ -1491,7 +1490,7 @@ struct DailyBalanceReportView: View {
         Button(action: action) {
             Text(title)
                 .font(ReportBrandTheme.telemetryFont(size: 10, weight: isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected ? Color.white : ReportBrandTheme.textSecondary)
+                .foregroundStyle(isSelected ? BalanceDesign.onAction : ReportBrandTheme.textSecondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(
@@ -1576,7 +1575,7 @@ struct DailyBalanceReportView: View {
                     let foreground: Color = {
                         guard isSelected else { return ReportBrandTheme.textSecondary }
                         if scope == .other { return ReportBrandTheme.textPrimary }
-                        return (scope == .work && colorScheme == .dark) ? .black : .white
+                        return scope == .relax ? .white : BalanceDesign.onAction
                     }()
 
                     Button {

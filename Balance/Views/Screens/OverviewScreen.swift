@@ -580,7 +580,6 @@ public struct FullScreenTimeReportView: View {
     @EnvironmentObject private var store: AppDataStore
     @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
 
     public var sheetIsFlushWithBottom: Bool
     public var onOpenAppClassification: () -> Void
@@ -676,11 +675,11 @@ public struct FullScreenTimeReportView: View {
             if !devices.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        filterPill(title: "All Devices", isSelected: selectedDevice == nil, tint: BrandTheme.accentBlue, darkText: false) {
+                        filterPill(title: "All Devices", isSelected: selectedDevice == nil, tint: BrandTheme.accentBlue) {
                             selectedDevice = nil
                         }
                         ForEach(devices, id: \.self) { dev in
-                            filterPill(title: dev, isSelected: selectedDevice == dev, tint: BrandTheme.accentBlue, darkText: false) {
+                            filterPill(title: dev, isSelected: selectedDevice == dev, tint: BrandTheme.accentBlue) {
                                 selectedDevice = (selectedDevice == dev) ? nil : dev
                             }
                         }
@@ -706,7 +705,7 @@ public struct FullScreenTimeReportView: View {
                             title: scope,
                             isSelected: isSelected,
                             tint: tint,
-                            darkText: scope == "Work" && colorScheme == .dark
+                            onTint: scope == "Relax" ? Color.white : BalanceDesign.onAction
                         ) {
                             selectedScope = scope
                         }
@@ -797,9 +796,9 @@ public struct FullScreenTimeReportView: View {
         .scrollContentBackground(.hidden)
     }
 
-    private func filterPill(title: String, isSelected: Bool, tint: Color?, darkText: Bool, action: @escaping () -> Void) -> some View {
+    private func filterPill(title: String, isSelected: Bool, tint: Color?, onTint: Color = BalanceDesign.onAction, action: @escaping () -> Void) -> some View {
         let isNeutral = isSelected && tint == nil
-        let selectedText = tint == nil ? BrandTheme.textPrimary : (darkText ? Color.black : Color.white)
+        let selectedText = tint == nil ? BrandTheme.textPrimary : onTint
         let selectedFill = tint ?? BrandTheme.textPrimary.opacity(0.14)
 
         return Button(action: action) {
