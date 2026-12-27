@@ -646,10 +646,13 @@ public struct RefreshState: Codable, Equatable, Sendable {
         self.staleSince = staleSince
     }
 
-    public func isStale(relativeTo now: Date = Date(), thresholdSeconds: TimeInterval = 3600 * 3) -> Bool {
-        if status == .stale { return true }
-        guard let lastSuccessAt else { return true }
-        return now.timeIntervalSince(lastSuccessAt) > thresholdSeconds
+    public func isStale(relativeTo now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        DataFreshness.isStale(
+            lastUpdatedAt: lastSuccessAt,
+            explicitlyStale: status == .stale,
+            now: now,
+            calendar: calendar
+        )
     }
 }
 
@@ -681,6 +684,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var todayDateLabel: String
     public var workMinutes: Int
     public var relaxMinutes: Int
+    public var rawWorkMinutes: Int
+    public var rawRelaxMinutes: Int
+    public var manualWorkAdjustmentMinutes: Int
+    public var manualRelaxAdjustmentMinutes: Int
     public var unclassifiedMinutes: Int
     public var ratioFormatted: String
     public var ratioSubtitle: String
@@ -703,6 +710,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         todayDateLabel: String = "Today",
         workMinutes: Int = 144,
         relaxMinutes: Int = 60,
+        rawWorkMinutes: Int? = nil,
+        rawRelaxMinutes: Int? = nil,
+        manualWorkAdjustmentMinutes: Int = 0,
+        manualRelaxAdjustmentMinutes: Int = 0,
         unclassifiedMinutes: Int = 18,
         ratioFormatted: String = "2.4 : 1",
         ratioSubtitle: String = "Work to relax today so far",
@@ -724,6 +735,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.todayDateLabel = todayDateLabel
         self.workMinutes = workMinutes
         self.relaxMinutes = relaxMinutes
+        self.manualWorkAdjustmentMinutes = manualWorkAdjustmentMinutes
+        self.manualRelaxAdjustmentMinutes = manualRelaxAdjustmentMinutes
+        self.rawWorkMinutes = rawWorkMinutes ?? max(0, workMinutes - manualWorkAdjustmentMinutes)
+        self.rawRelaxMinutes = rawRelaxMinutes ?? max(0, relaxMinutes - manualRelaxAdjustmentMinutes)
         self.unclassifiedMinutes = unclassifiedMinutes
         self.ratioFormatted = ratioFormatted
         self.ratioSubtitle = ratioSubtitle
@@ -733,6 +748,74 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.isOverGoalWarning = isOverGoalWarning
         self.hourlySplits = hourlySplits
         self.sevenDaySplits = sevenDaySplits
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.generatedAt = (try? container.decode(Date.self, forKey: .generatedAt)) ?? Date()
+        self.lastUpdatedAt = try? container.decode(Date.self, forKey: .lastUpdatedAt)
+        self.isStale = (try? container.decode(Bool.self, forKey: .isStale)) ?? false
+        self.hasRefreshError = (try? container.decode(Bool.self, forKey: .hasRefreshError)) ?? false
+        self.permissionState = (try? container.decode(ScreenTimePermissionState.self, forKey: .permissionState)) ?? .notDetermined
+        self.dataSource = (try? container.decode(DataSourceProvenance.self, forKey: .dataSource)) ?? .manualOnly
+        self.privacyMode = (try? container.decode(WidgetPrivacyMode.self, forKey: .privacyMode)) ?? .full
+        self.rangePreference = (try? container.decode(WidgetRangePreference.self, forKey: .rangePreference)) ?? .todayHourly
+        self.todayDateLabel = (try? container.decode(String.self, forKey: .todayDateLabel)) ?? "Today"
+        let decodedWork = (try? container.decode(Int.self, forKey: .workMinutes)) ?? 0
+        let decodedRelax = (try? container.decode(Int.self, forKey: .relaxMinutes)) ?? 0
+        let decodedManualWork = (try? container.decode(Int.self, forKey: .manualWorkAdjustmentMinutes)) ?? 0
+        let decodedManualRelax = (try? container.decode(Int.self, forKey: .manualRelaxAdjustmentMinutes)) ?? 0
+        self.workMinutes = decodedWork
+        self.relaxMinutes = decodedRelax
+        self.manualWorkAdjustmentMinutes = decodedManualWork
+        self.manualRelaxAdjustmentMinutes = decodedManualRelax
+        self.rawWorkMinutes = (try? container.decode(Int.self, forKey: .rawWorkMinutes)) ?? max(0, decodedWork - decodedManualWork)
+        self.rawRelaxMinutes = (try? container.decode(Int.self, forKey: .rawRelaxMinutes)) ?? max(0, decodedRelax - decodedManualRelax)
+        self.unclassifiedMinutes = (try? container.decode(Int.self, forKey: .unclassifiedMinutes)) ?? 0
+        self.ratioFormatted = (try? container.decode(String.self, forKey: .ratioFormatted)) ?? "—"
+        self.ratioSubtitle = (try? container.decode(String.self, forKey: .ratioSubtitle)) ?? ""
+        self.goalHeadline = try? container.decode(String.self, forKey: .goalHeadline)
+        self.goalDetail = try? container.decode(String.self, forKey: .goalDetail)
+        self.goalProgressFraction = try? container.decode(Double.self, forKey: .goalProgressFraction)
+        self.isOverGoalWarning = (try? container.decode(Bool.self, forKey: .isOverGoalWarning)) ?? false
+        self.hourlySplits = (try? container.decode([WidgetCompactBucket].self, forKey: .hourlySplits)) ?? []
+        self.sevenDaySplits = (try? container.decode([WidgetCompactBucket].self, forKey: .sevenDaySplits)) ?? []
+    }
+
+    public func applyingLiveTotals(
+        _ liveTotals: MonitorLiveTotals?,
+        todayAdjustment: SharedDayAdjustment? = nil,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> WidgetSnapshot {
+        let merged = WidgetLiveMerge.merge(
+            input: WidgetLiveMergeInput(
+                rawWorkMinutes: rawWorkMinutes,
+                rawRelaxMinutes: rawRelaxMinutes,
+                manualWorkAdjustmentMinutes: manualWorkAdjustmentMinutes,
+                manualRelaxAdjustmentMinutes: manualRelaxAdjustmentMinutes,
+                lastUpdatedAt: lastUpdatedAt,
+                todayDateLabel: todayDateLabel,
+                explicitlyStale: isStale,
+                allowsLiveScreenTimeOverlay: dataSource == .liveScreenTime
+            ),
+            liveTotals: liveTotals,
+            todayAdjustment: todayAdjustment,
+            now: now,
+            calendar: calendar
+        )
+        var copy = self
+        copy.rawWorkMinutes = merged.rawWorkMinutes
+        copy.rawRelaxMinutes = merged.rawRelaxMinutes
+        copy.manualWorkAdjustmentMinutes = merged.manualWorkAdjustmentMinutes
+        copy.manualRelaxAdjustmentMinutes = merged.manualRelaxAdjustmentMinutes
+        copy.workMinutes = merged.workMinutes
+        copy.relaxMinutes = merged.relaxMinutes
+        copy.ratioFormatted = merged.ratioFormatted
+        copy.todayDateLabel = merged.todayDateLabel
+        copy.lastUpdatedAt = merged.lastUpdatedAt
+        copy.isStale = merged.isStale
+        return copy
     }
 
     public static let sample = WidgetSnapshot(
@@ -776,13 +859,15 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         ]
     )
 
-    /// Stale at render time: a snapshot written on an earlier day is not today's ratio,
-    /// even before the app has a chance to rewrite it.
+    /// Stale at render time using the shared calendar-day freshness rule.
     public var showsStaleBadge: Bool {
         guard workMinutes + relaxMinutes > 0 else { return false }
-        if isStale { return true }
-        guard let lastUpdatedAt else { return false }
-        return !Calendar.current.isDateInToday(lastUpdatedAt)
+        return DataFreshness.isStale(
+            lastUpdatedAt: lastUpdatedAt,
+            explicitlyStale: isStale,
+            now: Date(),
+            calendar: .current
+        )
     }
 
     /// Honest empty state for the widget and its in-app preview. Never demo numbers.

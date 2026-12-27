@@ -154,7 +154,7 @@ public struct ScreenTimeSetupView: View {
                     HStack(spacing: 10) {
                         if isProcessing {
                             ProgressView()
-                                .tint(Color.white)
+                                .tint(store.permissionState == .denied ? Color.white : BalanceDesign.onAction)
                         } else {
                             Image(systemName: "lock.open.fill")
                                 .font(.system(size: 15, weight: .bold))
@@ -166,7 +166,7 @@ public struct ScreenTimeSetupView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(store.permissionState == .denied ? Color.white : BalanceDesign.onAction)
                     .background(Capsule().fill(store.permissionState == .denied ? BrandTheme.alertRed : BrandTheme.accentBlue))
                 }
                 .buttonStyle(PressStyle())
@@ -312,7 +312,7 @@ public struct ScreenTimeSetupView: View {
 
                 Spacer()
 
-                Text(isAuthorized ? "LIVE SCREEN TIME DATA" : "ACCESS REQUIRED FOR LIVE DATA")
+                Text(isAuthorized ? "IPHONE MONITOR + MANUAL" : "ACCESS REQUIRED FOR LIVE DATA")
                     .font(BrandTheme.telemetryFont(size: 10, weight: .bold))
                     .foregroundStyle(isAuthorized ? BrandTheme.workGreen : BrandTheme.alertRed)
             }

@@ -9,9 +9,21 @@
 /* Begin PBXBuildFile section */
 		D627A70D30948D45006BDBD1 /* BalanceWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D627A70130948D45006BDBD1 /* BalanceWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D627A80230948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */; };
+		BA1A110030948D45006BDBD1 /* BalanceDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A100030948D45006BDBD1 /* BalanceDesign.swift */; };
+		BA1A210030948D45006BDBD1 /* DurationRounding.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A200030948D45006BDBD1 /* DurationRounding.swift */; };
+		BA1A310030948D45006BDBD1 /* GoalProgressPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A300030948D45006BDBD1 /* GoalProgressPanel.swift */; };
 		D627A80330948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */; };
+		BA1A120030948D45006BDBD1 /* BalanceDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A100030948D45006BDBD1 /* BalanceDesign.swift */; };
+		BA1A220030948D45006BDBD1 /* DurationRounding.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A200030948D45006BDBD1 /* DurationRounding.swift */; };
+		BA1A320030948D45006BDBD1 /* GoalProgressPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A300030948D45006BDBD1 /* GoalProgressPanel.swift */; };
 		D627A80430948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */; };
+		BA1A130030948D45006BDBD1 /* BalanceDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A100030948D45006BDBD1 /* BalanceDesign.swift */; };
+		BA1A230030948D45006BDBD1 /* DurationRounding.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A200030948D45006BDBD1 /* DurationRounding.swift */; };
+		BA1A330030948D45006BDBD1 /* GoalProgressPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A300030948D45006BDBD1 /* GoalProgressPanel.swift */; };
 		D627A80530948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */; };
+		BA1A140030948D45006BDBD1 /* BalanceDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A100030948D45006BDBD1 /* BalanceDesign.swift */; };
+		BA1A240030948D45006BDBD1 /* DurationRounding.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A200030948D45006BDBD1 /* DurationRounding.swift */; };
+		BA1A340030948D45006BDBD1 /* GoalProgressPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA1A300030948D45006BDBD1 /* GoalProgressPanel.swift */; };
 		D627A81730948D45006BDBD1 /* BalanceDeviceMonitor.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D627A81030948D45006BDBD1 /* BalanceDeviceMonitor.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D627A82730948D45006BDBD1 /* BalanceActivityReport.appex in Embed ExtensionKit Extensions */ = {isa = PBXBuildFile; fileRef = D627A82030948D45006BDBD1 /* BalanceActivityReport.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -86,6 +98,9 @@
 		D627A6DC30948D45006BDBD1 /* BalanceUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BalanceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D627A70130948D45006BDBD1 /* BalanceWidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BalanceWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTimeMonitorBridge.swift; sourceTree = "<group>"; };
+		BA1A100030948D45006BDBD1 /* BalanceDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BalanceDesign.swift; sourceTree = "<group>"; };
+		BA1A200030948D45006BDBD1 /* DurationRounding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DurationRounding.swift; sourceTree = "<group>"; };
+		BA1A300030948D45006BDBD1 /* GoalProgressPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoalProgressPanel.swift; sourceTree = "<group>"; };
 		D627A81030948D45006BDBD1 /* BalanceDeviceMonitor.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BalanceDeviceMonitor.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D627A82030948D45006BDBD1 /* BalanceActivityReport.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.extensionkit-extension"; includeInIndex = 0; path = BalanceActivityReport.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -200,6 +215,9 @@
 			isa = PBXGroup;
 			children = (
 				D627A80130948D45006BDBD1 /* ScreenTimeMonitorBridge.swift */,
+				BA1A100030948D45006BDBD1 /* BalanceDesign.swift */,
+				BA1A200030948D45006BDBD1 /* DurationRounding.swift */,
+				BA1A300030948D45006BDBD1 /* GoalProgressPanel.swift */,
 			);
 			path = SharedKit;
 			sourceTree = "<group>";
@@ -453,6 +471,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				D627A80230948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */,
+				BA1A110030948D45006BDBD1 /* BalanceDesign.swift in Sources */,
+				BA1A210030948D45006BDBD1 /* DurationRounding.swift in Sources */,
+				BA1A310030948D45006BDBD1 /* GoalProgressPanel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -475,6 +496,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				D627A80330948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */,
+				BA1A120030948D45006BDBD1 /* BalanceDesign.swift in Sources */,
+				BA1A220030948D45006BDBD1 /* DurationRounding.swift in Sources */,
+				BA1A320030948D45006BDBD1 /* GoalProgressPanel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -483,6 +507,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				D627A80430948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */,
+				BA1A130030948D45006BDBD1 /* BalanceDesign.swift in Sources */,
+				BA1A230030948D45006BDBD1 /* DurationRounding.swift in Sources */,
+				BA1A330030948D45006BDBD1 /* GoalProgressPanel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -491,6 +518,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				D627A80530948D45006BDBD1 /* ScreenTimeMonitorBridge.swift in Sources */,
+				BA1A140030948D45006BDBD1 /* BalanceDesign.swift in Sources */,
+				BA1A240030948D45006BDBD1 /* DurationRounding.swift in Sources */,
+				BA1A340030948D45006BDBD1 /* GoalProgressPanel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -657,7 +687,9 @@
 				DEVELOPMENT_TEAM = V6F94M3SXU;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Balance;
 				INFOPLIST_KEY_CFBundleURLTypes = "{\n    CFBundleURLName = \"balance.workrelaxratio\";\n    CFBundleURLSchemes =     (\n        workrelax\n    );\n}";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -691,7 +723,9 @@
 				DEVELOPMENT_TEAM = V6F94M3SXU;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Balance;
 				INFOPLIST_KEY_CFBundleURLTypes = "{\n    CFBundleURLName = \"balance.workrelaxratio\";\n    CFBundleURLSchemes =     (\n        workrelax\n    );\n}";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

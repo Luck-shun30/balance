@@ -51,7 +51,7 @@ public struct TwoColorBalanceBar: View {
                         }
                         if relaxMinutes > 0 {
                             Capsule()
-                                .fill(BrandTheme.relaxNeutral)
+                                .fill(BrandTheme.alertRed)
                                 .frame(maxWidth: .infinity, minHeight: 8, maxHeight: 8)
                         }
                     }
@@ -73,10 +73,10 @@ public struct TwoColorBalanceBar: View {
                     HStack(spacing: 4) {
                         Text("Relax \(relaxPercentageText)")
                             .font(BrandTheme.telemetryFont(size: 11, weight: .bold))
-                            .foregroundStyle(BrandTheme.relaxNeutral)
+                            .foregroundStyle(BrandTheme.alertRed)
                         Image(systemName: "cup.and.saucer.fill")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(BrandTheme.relaxNeutral)
+                            .foregroundStyle(BrandTheme.alertRed)
                     }
                 }
             }

@@ -97,13 +97,13 @@ public struct StatusAndProvenanceHeader: View {
                                 .controlSize(.mini)
                                 .tint(BrandTheme.textPrimary)
                         } else {
-                            Image(systemName: store.refreshState.isStale() ? "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90" : "arrow.clockwise")
+                            Image(systemName: store.isDataStale() ? "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90" : "arrow.clockwise")
                                 .font(.caption.weight(.semibold))
                         }
                         Text(lastUpdatedShortText)
                             .font(.caption.monospacedDigit())
                     }
-                    .foregroundStyle(store.refreshState.isStale() ? BrandTheme.textPrimary : BrandTheme.textSecondary)
+                    .foregroundStyle(store.isDataStale() ? BrandTheme.textPrimary : BrandTheme.textSecondary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .selectiveGlass(in: Capsule())
@@ -113,12 +113,12 @@ public struct StatusAndProvenanceHeader: View {
             }
 
             // Stale Data Notice (Brief non-intrusive alert when snapshot is delayed)
-            if store.refreshState.isStale() {
+            if store.isDataStale() {
                 HStack(spacing: 8) {
                     Image(systemName: "clock.badge.exclamationmark")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(BrandTheme.relaxNeutral)
-                    Text("Snapshot delayed • Last refreshed \(formattedTimeOnly(store.refreshState.lastSuccessAt))")
+                        .foregroundStyle(BrandTheme.alertRed)
+                    Text("Snapshot delayed • Last refreshed \(formattedTimeOnly(store.latestDataUpdatedAt()))")
                         .font(BrandTheme.captionFont(size: 11, weight: .medium))
                         .foregroundStyle(BrandTheme.textSecondary)
                     Spacer()
@@ -208,10 +208,10 @@ public struct StatusAndProvenanceHeader: View {
     }
 
     private var lastUpdatedShortText: String {
-        guard let date = store.refreshState.lastSuccessAt else {
+        guard let date = store.latestDataUpdatedAt() else {
             return "Not updated yet"
         }
-        if store.refreshState.isStale() {
+        if store.isDataStale() {
             return "Stale • \(formattedTimeOnly(date))"
         }
         return "Updated \(formattedTimeOnly(date))"

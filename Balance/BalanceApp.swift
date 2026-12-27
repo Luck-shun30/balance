@@ -8,6 +8,7 @@ struct BalanceApp: App {
 
     public init() {
         FontRegistration.registerFontsIfNeeded()
+        BrandTheme.applyNavigationTitleFonts()
     }
 
     var body: some Scene {
@@ -60,7 +61,17 @@ struct BalanceApp: App {
                             screenTimeService.syncMonitorEvents(into: store)
                         }
                         store.syncWidgetSnapshot()
+                    } else if newPhase == .background {
+                        // Leave the widget with the newest totals as the app goes away.
+                        if !ProcessInfo.processInfo.arguments.contains("--simulate-multidevice") {
+                            screenTimeService.syncMonitorEvents(into: store)
+                        }
+                        store.syncWidgetSnapshot()
                     }
+                }
+                // Reclassifying or splitting an app changes what the monitor must count.
+                .onChange(of: store.hostConfigRevision) { _, _ in
+                    screenTimeService.refreshMonitoring(into: store)
                 }
         }
     }

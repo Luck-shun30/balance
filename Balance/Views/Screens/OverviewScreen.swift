@@ -54,27 +54,6 @@ public struct OverviewScreen: View {
         #endif
     }
 
-    private var dateBannerText: String {
-        let cal = store.activeCalendar
-        if cal.isDateInToday(store.overviewSelectedDate) {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "MMM d"
-            return "Today, \(formatter.string(from: store.overviewSelectedDate))"
-        } else if cal.isDateInYesterday(store.overviewSelectedDate) {
-            return "Yesterday"
-        } else {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "EEEE, MMM d"
-            return formatter.string(from: store.overviewSelectedDate)
-        }
-    }
-
-    private var dateSubtitleText: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM d, yyyy"
-        return "\(formatter.string(from: store.overviewSelectedDate)) · All Devices"
-    }
-
     public var body: some View {
         Group {
             if isUsingLiveExtensionDashboard {
@@ -103,6 +82,8 @@ public struct OverviewScreen: View {
     }
 
     // MARK: - Physical Device Live Screen Time Shell (Native iOS 26 Top Bar Safe Area + Unified Extension ScrollView)
+    /// The report owns the only scroll view, with the title, dial and day stepper
+    /// inside it: its view takes every touch, so the app cannot scroll around it.
     private var liveExtensionOverviewShell: some View {
         EmbeddableScreenTimeReportView(
             selectedDate: store.overviewSelectedDate,
@@ -112,27 +93,29 @@ public struct OverviewScreen: View {
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(BrandTheme.canvasMidnight.ignoresSafeArea())
+        // The menu lives in a real bar above the report. Floating it over the report
+        // covered report content, and the extension cannot tell the host to hide it.
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("App Categories", action: onOpenAppClassification)
-                    Button("Add Manual Adjustment", action: onOpenManualAdjustments)
-                    Button("Manage Goals", action: onOpenGoals)
-                    Button("Screen Time Info", action: onOpenPermissionsInfo)
-                    Button("Refresh Screen Time") {
-                        HapticManager.lightTick()
-                        reportReloadToken += 1
-                        screenTimeService.syncCurrentStatus(into: store)
-                        screenTimeService.syncMonitorEvents(into: store)
+                    Menu {
+                        Button("App Categories", action: onOpenAppClassification)
+                        Button("Add Manual Adjustment", action: onOpenManualAdjustments)
+                        Button("Manage Goals", action: onOpenGoals)
+                        Button("Screen Time Info", action: onOpenPermissionsInfo)
+                        Button("Refresh Screen Time") {
+                            HapticManager.lightTick()
+                            reportReloadToken += 1
+                            screenTimeService.syncCurrentStatus(into: store)
+                            screenTimeService.syncMonitorEvents(into: store)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(BrandTheme.textPrimary)
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(BrandTheme.textPrimary)
-                }
-                .accessibilityLabel("Overview menu")
+                    .accessibilityLabel("Overview menu")
             }
         }
     }
@@ -143,20 +126,34 @@ public struct OverviewScreen: View {
 
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
-                DailyRatioDialCard(report: report)
+                VStack(spacing: BalanceDesign.spacingM) {
+                    OverviewDialCard(
+                        totals: DayTotals(
+                            workMinutes: report.totalWorkMinutes,
+                            relaxMinutes: report.totalRelaxMinutes
+                        ),
+                        deviceCount: Set(report.appSummaries.map(\.deviceBadge)).count,
+                        haptic: HapticManager.dial
+                    )
 
-                dateSectionRow
+                    OverviewDayStepper(
+                        title: OverviewDayStepper.title(for: store.overviewSelectedDate, calendar: store.activeCalendar),
+                        canGoBack: true,
+                        canGoForward: !store.activeCalendar.isDateInToday(store.overviewSelectedDate)
+                    ) { store.overviewStepDate(byDays: $0) }
+                    .padding(.horizontal, BalanceDesign.gutter)
+                }
+                // The dial card draws its own gutter.
+                .padding(.horizontal, -BrandTheme.screenGutter)
 
                 activityRhythmCard(report: report)
 
                 localScreenTimeReportSection(report: report)
-
-                Spacer(minLength: 96)
             }
             .padding(.horizontal, BrandTheme.screenGutter)
             .padding(.top, 10)
         }
-        .contentMargins(.bottom, 104, for: .scrollContent)
+        .contentMargins(.bottom, BrandTheme.tabBarContentInset, for: .scrollContent)
         .background(BrandTheme.canvasMidnight.ignoresSafeArea())
         .navigationTitle("Overview")
         .navigationBarTitleDisplayMode(.large)
@@ -183,356 +180,32 @@ public struct OverviewScreen: View {
         }
     }
 
-    private var dateChevronPill: some View {
-        let isToday = store.activeCalendar.isDateInToday(store.overviewSelectedDate)
-        return HStack(spacing: 2) {
-            Button {
-                store.overviewStepDate(byDays: -1)
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-                    .frame(width: 34, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle(scaleAmount: 0.88))
-            .accessibilityLabel("Previous Day")
-
-            Button {
-                store.overviewStepDate(byDays: 1)
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(!isToday ? BrandTheme.textPrimary : BrandTheme.textSecondary.opacity(0.35))
-                    .frame(width: 34, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle(scaleAmount: 0.88))
-            .disabled(isToday)
-            .accessibilityLabel("Next Day")
-        }
-        .padding(3)
-        .background(Capsule().fill(BrandTheme.raisedSurface))
-        .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
-    }
-}
-
-// MARK: - Isolated 120Hz Interactive Dial Card
-
-private struct DailyRatioDialCard: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let report: PeriodReportSummary
-
-    @State private var isScrubbing: Bool = false
-    @State private var scrubAngleDegrees: Double = 0.0
-    @State private var lastTouchAngle: Double? = nil
-    @State private var lastHapticDetent: Int = 0
-
-    private func naturalReportDegrees() -> Double {
-        let work = report.totalWorkMinutes
-        let relax = report.totalRelaxMinutes
-        let total = work + relax
-        guard total > 0 else { return 0.0 }
-
-        if work >= relax {
-            let ratio = Double(work) / Double(max(1, relax))
-            return min(330.0, max(0.0, (ratio - 1.0) * 80.0))
-        } else {
-            let decimalRatio = Double(work) / Double(max(1, relax))
-            return -min(300.0, max(0.0, (1.0 - decimalRatio) * 300.0))
-        }
-    }
-
-    private var currentAngleDegrees: Double {
-        isScrubbing ? scrubAngleDegrees : naturalReportDegrees()
-    }
-
-    private var isWorkDominant: Bool {
-        currentAngleDegrees >= 0
-    }
-
-    private var ratioDisplayString: String {
-        if isScrubbing {
-            let angle = scrubAngleDegrees
-            if angle >= 0 {
-                let simRatio = 1.0 + (angle / 80.0)
-                return String(format: "%.1f : 1", simRatio)
-            } else {
-                let absDeg = abs(angle)
-                let decimalRatio = max(0.0, 1.0 - (absDeg / 300.0))
-                if decimalRatio < 0.05 {
-                    return "< 0.1 : 1"
-                }
-                return String(format: "%.1f : 1", decimalRatio)
-            }
-        }
-        return report.ratioDisplay
-    }
-
-    private var statusBadge: (text: String, color: Color) {
-        let angle = currentAngleDegrees
-        let isWork = angle >= 0
-        let absDeg = abs(angle)
-        let color = isWork ? BrandTheme.workGreen : BrandTheme.alertRed
-
-        if absDeg < 2.0 {
-            return ("1:1 EQUILIBRIUM", BrandTheme.textPrimary.opacity(0.8))
-        }
-
-        if isScrubbing {
-            return (isWork ? "WORK DOMINANT (+)" : "RELAX DOMINANT (−)", color)
-        } else {
-            return (isWork ? "WORK TARGET" : "RELAX LEAD", color)
-        }
-    }
-
-    private var simulatedDurations: (work: Int, relax: Int) {
-        if isScrubbing {
-            let baseTotal = max(60, report.totalWorkMinutes + report.totalRelaxMinutes)
-            let angle = scrubAngleDegrees
-            let r: Double
-            if angle >= 0 {
-                r = 1.0 + (angle / 80.0)
-            } else {
-                let absDeg = abs(angle)
-                r = max(0.05, 1.0 - (absDeg / 300.0))
-            }
-            let workFrac = r / (r + 1.0)
-            let relaxFrac = 1.0 / (r + 1.0)
-            return (
-                Int((Double(baseTotal) * workFrac).rounded()),
-                Int((Double(baseTotal) * relaxFrac).rounded())
-            )
-        }
-        return (report.totalWorkMinutes, report.totalRelaxMinutes)
-    }
-
-    private func pipTouchAngle(_ point: CGPoint, in center: CGPoint) -> Double {
-        atan2(point.y - center.y, point.x - center.x) * 180.0 / Double.pi
-    }
-
-    var body: some View {
-        let currentDeg = currentAngleDegrees
-        let absDeg = abs(currentDeg)
-        let isWork = currentDeg >= 0
-        let activeColor = isWork ? BrandTheme.workGreen : BrandTheme.alertRed
-        let sweepFrac = min(0.95, max(0.015, absDeg / 360.0))
-        let radius: CGFloat = 86
-        let badge = statusBadge
-        let durations = simulatedDurations
-
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Daily Ratio")
-                    .font(BrandTheme.captionFont(size: 14, weight: .medium))
-                    .foregroundStyle(BrandTheme.textSecondary)
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(report.totalWorkMinutes + report.totalRelaxMinutes > 0 ? "Active Today" : "Awaiting Activity")
-                        .font(BrandTheme.captionFont(size: 13, weight: .semibold))
-                }
-                .foregroundStyle(report.totalWorkMinutes >= report.totalRelaxMinutes ? BrandTheme.workGreen : BrandTheme.alertRed)
-            }
-
-            GeometryReader { geo in
-                let dialCenter = CGPoint(x: geo.size.width / 2.0, y: geo.size.height / 2.0)
-
-                ZStack {
-                    Circle()
-                        .stroke(
-                            BrandTheme.divider,
-                            style: StrokeStyle(lineWidth: 5, dash: [2, 6])
-                        )
-                        .frame(width: 196, height: 196)
-
-                    Capsule()
-                        .fill(BrandTheme.textPrimary.opacity(0.45))
-                        .frame(width: 3, height: 9)
-                        .offset(y: -86)
-
-                    Circle()
-                        .stroke(
-                            colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07),
-                            style: StrokeStyle(lineWidth: 12, lineCap: .round)
-                        )
-                        .frame(width: 172, height: 172)
-
-                    if absDeg > 1.0 {
-                        if isWork {
-                            Circle()
-                                .trim(from: 0, to: CGFloat(sweepFrac))
-                                .stroke(
-                                    BrandTheme.workGreen,
-                                    style: StrokeStyle(lineWidth: 12, lineCap: .round)
-                                )
-                                .rotationEffect(.degrees(-90))
-                                .frame(width: 172, height: 172)
-                        } else {
-                            Circle()
-                                .trim(from: 0, to: CGFloat(sweepFrac))
-                                .stroke(
-                                    BrandTheme.alertRed,
-                                    style: StrokeStyle(lineWidth: 12, lineCap: .round)
-                                )
-                                .rotationEffect(.degrees(-90))
-                                .scaleEffect(x: -1, y: 1)
-                                .frame(width: 172, height: 172)
-                        }
-                    }
-
-                    let pipAngleDeg = isWork ? (-90.0 + currentDeg) : (-90.0 - absDeg)
-                    let rad = pipAngleDeg * .pi / 180.0
-                    ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(0.001))
-                            .frame(width: 48, height: 48)
-                        Circle()
-                            .fill(Color.white)
-                            .overlay(Circle().strokeBorder(activeColor, lineWidth: 2))
-                            .frame(width: 16, height: 16)
-                    }
-                    .contentShape(Circle())
-                    .offset(x: radius * CGFloat(cos(rad)), y: radius * CGFloat(sin(rad)))
-                    .highPriorityGesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .named("ratioDial"))
-                            .onChanged { val in
-                                let touch = pipTouchAngle(val.location, in: dialCenter)
-                                if !isScrubbing {
-                                    isScrubbing = true
-                                    scrubAngleDegrees = naturalReportDegrees()
-                                    lastTouchAngle = touch
-                                    lastHapticDetent = Int(scrubAngleDegrees / 12.0)
-                                    HapticManager.mediumImpact()
-                                    return
-                                }
-                                guard let last = lastTouchAngle else {
-                                    lastTouchAngle = touch
-                                    return
-                                }
-                                var delta = touch - last
-                                if delta > 180 { delta -= 360 } else if delta < -180 { delta += 360 }
-                                lastTouchAngle = touch
-
-                                let newAngle = min(330.0, max(-300.0, scrubAngleDegrees + delta))
-                                scrubAngleDegrees = newAngle
-                                let detent = Int(newAngle / 12.0)
-                                if detent != lastHapticDetent {
-                                    lastHapticDetent = detent
-                                    HapticManager.rigidTick()
-                                }
-                            }
-                            .onEnded { _ in
-                                guard isScrubbing else { return }
-                                HapticManager.lightTick()
-                                lastTouchAngle = nil
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
-                                    scrubAngleDegrees = naturalReportDegrees()
-                                    isScrubbing = false
-                                }
-                            }
-                    )
-                    .accessibilityElement()
-                    .accessibilityLabel("Ratio handle. Drag around the ring to preview the ratio")
-                    .accessibilityValue(ratioDisplayString)
-
-                    VStack(spacing: 4) {
-                        Text(ratioDisplayString)
-                            .font(BrandTheme.roundedMetricFont(size: 44, weight: .heavy))
-                            .foregroundStyle(BrandTheme.textPrimary)
-                            .lineLimit(1)
-
-                        Text(badge.text)
-                            .font(BrandTheme.displayFont(size: 10, weight: .bold))
-                            .tracking(1.0)
-                            .foregroundStyle(badge.color)
-                    }
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .coordinateSpace(name: "ratioDial")
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 204)
-
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Work Time")
-                        .font(BrandTheme.captionFont(size: 12, weight: .medium))
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Text(DurationFormatting.shortHoursMinutes(minutes: durations.work))
-                        .font(BrandTheme.roundedMetricFont(size: 17, weight: .bold))
-                        .foregroundStyle(isWorkDominant ? BrandTheme.workGreen : BrandTheme.textPrimary)
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text("Relax Time")
-                        .font(BrandTheme.captionFont(size: 12, weight: .medium))
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Text(DurationFormatting.shortHoursMinutes(minutes: durations.relax))
-                        .font(BrandTheme.roundedMetricFont(size: 17, weight: .bold))
-                        .foregroundStyle(!isWorkDominant ? BrandTheme.alertRed : BrandTheme.textPrimary)
-                }
-            }
-            .padding(.top, 4)
-            .overlay(alignment: .top) {
-                Rectangle().fill(BrandTheme.divider).frame(height: 0.5)
-            }
-        }
-        .telemetryCard(padding: 20, cornerRadius: 26)
-    }
 }
 
 private extension OverviewScreen {
-
-    private var dateSectionRow: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(dateBannerText)
-                    .font(BrandTheme.displayFont(size: 22, weight: .bold))
-                    .foregroundStyle(BrandTheme.textPrimary)
-
-                Text(dateSubtitleText)
-                    .font(BrandTheme.captionFont(size: 13, weight: .regular))
-                    .foregroundStyle(BrandTheme.textSecondary)
-            }
-
-            Spacer()
-
-            dateChevronPill
-        }
-        .padding(.horizontal, 2)
-    }
 
     private func activityRhythmCard(report: PeriodReportSummary) -> some View {
         let totalMins = report.totalWorkMinutes + report.totalRelaxMinutes
         let targetInfo = targetRemainingText(report: report)
 
         return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.down.right")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(BrandTheme.textSecondary)
-                    Text("Activity Rhythm")
-                        .font(BrandTheme.captionFont(size: 14, weight: .medium))
-                        .foregroundStyle(BrandTheme.textSecondary)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    activityRhythmLabel
+                    Spacer(minLength: 8)
+                    activityRhythmSource
                 }
-
-                Spacer()
-
-                Text("All Devices · Hourly")
-                    .font(BrandTheme.captionFont(size: 13, weight: .regular))
-                    .foregroundStyle(BrandTheme.textSecondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    activityRhythmLabel
+                    activityRhythmSource
+                }
             }
 
             Text(DurationFormatting.shortHoursMinutes(minutes: totalMins))
                 .font(BrandTheme.roundedMetricFont(size: 38, weight: .heavy))
                 .foregroundStyle(BrandTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
 
             activityDescriptionView(report: report)
 
@@ -580,6 +253,25 @@ private extension OverviewScreen {
             }
         }
         .telemetryCard(padding: 20, cornerRadius: 26)
+    }
+
+    private var activityRhythmLabel: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.down.right")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(BrandTheme.textSecondary)
+            Text("Activity Rhythm")
+                .font(BrandTheme.captionFont(size: 14, weight: .medium))
+                .foregroundStyle(BrandTheme.textSecondary)
+                .lineLimit(1)
+        }
+    }
+
+    private var activityRhythmSource: some View {
+        Text("All Devices · Hourly")
+            .font(BrandTheme.captionFont(size: 13, weight: .regular))
+            .foregroundStyle(BrandTheme.textSecondary)
+            .lineLimit(1)
     }
 
     private func activityDescriptionView(report: PeriodReportSummary) -> some View {
@@ -888,7 +580,6 @@ public struct FullScreenTimeReportView: View {
     @EnvironmentObject private var store: AppDataStore
     @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
 
     public var sheetIsFlushWithBottom: Bool
     public var onOpenAppClassification: () -> Void
@@ -984,11 +675,11 @@ public struct FullScreenTimeReportView: View {
             if !devices.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        filterPill(title: "All Devices", isSelected: selectedDevice == nil, tint: BrandTheme.accentBlue, darkText: false) {
+                        filterPill(title: "All Devices", isSelected: selectedDevice == nil, tint: BrandTheme.accentBlue) {
                             selectedDevice = nil
                         }
                         ForEach(devices, id: \.self) { dev in
-                            filterPill(title: dev, isSelected: selectedDevice == dev, tint: BrandTheme.accentBlue, darkText: false) {
+                            filterPill(title: dev, isSelected: selectedDevice == dev, tint: BrandTheme.accentBlue) {
                                 selectedDevice = (selectedDevice == dev) ? nil : dev
                             }
                         }
@@ -1003,17 +694,18 @@ public struct FullScreenTimeReportView: View {
                 HStack(spacing: 8) {
                     ForEach(["All", "Work", "Relax", "Other"], id: \.self) { scope in
                         let isSelected = (selectedScope == scope)
-                        let tint: Color = switch scope {
+                        // "Other" has no signal color, so it uses the neutral selected style.
+                        let tint: Color? = switch scope {
                         case "Work": BrandTheme.workGreen
                         case "Relax": BrandTheme.alertRed
-                        case "Other": BrandTheme.textSecondary
+                        case "Other": nil
                         default: BrandTheme.accentBlue
                         }
                         filterPill(
                             title: scope,
                             isSelected: isSelected,
                             tint: tint,
-                            darkText: scope == "Work" && colorScheme == .dark
+                            onTint: scope == "Relax" ? Color.white : BalanceDesign.onAction
                         ) {
                             selectedScope = scope
                         }
@@ -1104,14 +796,19 @@ public struct FullScreenTimeReportView: View {
         .scrollContentBackground(.hidden)
     }
 
-    private func filterPill(title: String, isSelected: Bool, tint: Color, darkText: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func filterPill(title: String, isSelected: Bool, tint: Color?, onTint: Color = BalanceDesign.onAction, action: @escaping () -> Void) -> some View {
+        let isNeutral = isSelected && tint == nil
+        let selectedText = tint == nil ? BrandTheme.textPrimary : onTint
+        let selectedFill = tint ?? BrandTheme.textPrimary.opacity(0.14)
+
+        return Button(action: action) {
             Text(title)
                 .font(BrandTheme.captionFont(size: 12, weight: isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected ? (darkText ? Color.black : Color.white) : BrandTheme.textSecondary)
+                .foregroundStyle(isSelected ? selectedText : BrandTheme.textSecondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(isSelected ? tint : BrandTheme.surfaceGraphite))
+                .background(Capsule().fill(isSelected ? selectedFill : BrandTheme.surfaceGraphite))
+                .overlay(Capsule().strokeBorder(isNeutral ? BrandTheme.textPrimary.opacity(0.28) : Color.clear, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }

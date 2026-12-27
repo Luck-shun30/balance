@@ -35,6 +35,24 @@ public struct ManualAdjustmentsSheet: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: BrandTheme.spacingLG) {
+                        if let undoDesc = store.lastAdjustmentUndoDescription {
+                            HStack(spacing: 10) {
+                                Image(systemName: "arrow.uturn.backward.circle.fill")
+                                    .foregroundStyle(BrandTheme.accentBlue)
+                                Text(undoDesc)
+                                    .font(BrandTheme.captionFont(size: 12, weight: .medium))
+                                    .foregroundStyle(BrandTheme.textPrimary)
+                                    .lineLimit(2)
+                                Spacer(minLength: 6)
+                                Button("Undo") {
+                                    store.undoLastAdjustmentChange()
+                                }
+                                .font(BrandTheme.captionFont(size: 12, weight: .bold))
+                                .foregroundStyle(BrandTheme.accentBlue)
+                            }
+                            .telemetryCard(padding: 12, cornerRadius: 16)
+                        }
+
                         // MARK: - Alarm-Clock Inspired Duration Picker Card
                         timePickerAlarmCard
 
@@ -105,7 +123,7 @@ public struct ManualAdjustmentsSheet: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(isAddition ? "+" : "−")
                     .font(BrandTheme.displayFont(size: 32, weight: .bold))
-                    .foregroundStyle(isAddition ? (selectedClass == .work ? BrandTheme.workGreen : BrandTheme.accentBlue) : BrandTheme.alertRed)
+                    .foregroundStyle(isAddition ? (selectedClass == .work ? BrandTheme.workGreen : BrandTheme.alertRed) : BrandTheme.alertRed)
 
                 Text(DurationFormatting.shortHoursMinutes(minutes: totalDurationMinutes))
                     .font(BrandTheme.roundedMetricFont(size: 46, weight: .heavy))
@@ -172,6 +190,7 @@ public struct ManualAdjustmentsSheet: View {
                     title: "WORK",
                     icon: "briefcase.fill",
                     color: BrandTheme.workGreen,
+                    selectedInk: selectedInk(for: .work),
                     isSelected: selectedClass == .work
                 ) {
                     HapticManager.selection()
@@ -186,6 +205,7 @@ public struct ManualAdjustmentsSheet: View {
                     title: "RELAX",
                     icon: "cup.and.saucer.fill",
                     color: BrandTheme.alertRed,
+                    selectedInk: selectedInk(for: .relax),
                     isSelected: selectedClass == .relax
                 ) {
                     HapticManager.selection()
@@ -212,7 +232,7 @@ public struct ManualAdjustmentsSheet: View {
                                 .font(BrandTheme.captionFont(size: 12, weight: isSelected ? .bold : .medium))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
-                                .foregroundStyle(isSelected ? Color.white : BrandTheme.textSecondary)
+                                .foregroundStyle(isSelected ? selectedInk(for: selectedClass) : BrandTheme.textSecondary)
                                 .background(
                                     Capsule().fill(
                                         isSelected
@@ -267,7 +287,7 @@ public struct ManualAdjustmentsSheet: View {
                     displayedComponents: [.date]
                 )
                 .labelsHidden()
-                .colorScheme(.dark)
+                .tint(BrandTheme.accentBlue)
             }
             .padding(10)
             .background(
@@ -292,7 +312,12 @@ public struct ManualAdjustmentsSheet: View {
         .telemetryCard(padding: 18, cornerRadius: 24)
     }
 
-    private func categoryButton(title: String, icon: String, color: Color, isSelected: Bool, action: @escaping () -> Void) -> some View {
+    /// Text on work green follows the design rule. Relax red keeps white.
+    private func selectedInk(for category: AdjustableClass) -> Color {
+        category == .work ? BalanceDesign.onAction : BrandTheme.whiteFixed
+    }
+
+    private func categoryButton(title: String, icon: String, color: Color, selectedInk: Color, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
@@ -302,7 +327,7 @@ public struct ManualAdjustmentsSheet: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .foregroundStyle(isSelected ? Color.white : BrandTheme.textSecondary)
+            .foregroundStyle(isSelected ? selectedInk : BrandTheme.textSecondary)
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(isSelected ? color : BrandTheme.raisedSurface)
@@ -331,7 +356,7 @@ public struct ManualAdjustmentsSheet: View {
                     .font(BrandTheme.displayFont(size: 16, weight: .bold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(BalanceDesign.onAction)
                     .background(Capsule().fill(BrandTheme.accentBlue))
             }
             .buttonStyle(PressStyle(scaleAmount: 0.96))

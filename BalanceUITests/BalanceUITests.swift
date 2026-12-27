@@ -210,28 +210,25 @@ final class BalanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["RELAX"].exists, "Split tab must show RELAX")
         XCTAssertTrue(app.buttons["Use app category"].exists, "Split tab must offer the category reset")
 
-        // Pressing the track at 25% must move the split there, not jump to an end.
-        let track = app.descendants(matching: .any)["Work and relax split"].firstMatch
-        XCTAssertTrue(track.waitForExistence(timeout: 3.0), "Split tab must show the split track")
-        track.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).press(forDuration: 0.2)
+        // Moving the native Slider to 25%, 60%, and 90% must update the split.
+        let slider = app.sliders["Work and relax split"].firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 3.0), "Split tab must show the native split slider")
+        slider.adjust(toNormalizedSliderPosition: 0.25)
 
         let percentLabel = app.staticTexts.matching(
             NSPredicate(format: "label ENDSWITH %@", "% work")
         ).firstMatch
         XCTAssertTrue(percentLabel.waitForExistence(timeout: 3.0), "Split tab must show the percent")
         XCTAssertTrue(waitForPercent(percentLabel, in: 15...35),
-                      "Press at 25% must set about 25% work, got \(percentLabel.label)")
+                      "Slider at 25% must set about 25% work, got \(percentLabel.label)")
 
-        // A quick tap on the track must also set the touched position.
-        track.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+        slider.adjust(toNormalizedSliderPosition: 0.6)
         XCTAssertTrue(waitForPercent(percentLabel, in: 50...70),
-                      "Tap at 60% must set about 60% work, got \(percentLabel.label)")
+                      "Slider at 60% must set about 60% work, got \(percentLabel.label)")
 
-        // Dragging the handle must follow the finger.
-        track.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: track.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        slider.adjust(toNormalizedSliderPosition: 0.9)
         XCTAssertTrue(waitForPercent(percentLabel, in: 80...100),
-                      "Drag to 90% must set about 90% work, got \(percentLabel.label)")
+                      "Slider at 90% must set about 90% work, got \(percentLabel.label)")
 
         // Leave the shared sample data as it was, so other tests keep their numbers.
         app.buttons["Use app category"].firstMatch.tap()
@@ -301,26 +298,25 @@ final class BalanceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Use app category"].exists)
         saveScreenshot("09_report_sheet_split")
 
-        let track = app.descendants(matching: .any)["Work and relax split"].firstMatch
-        XCTAssertTrue(track.waitForExistence(timeout: 3.0), "Split tab must show the split track")
+        let slider = app.sliders["Work and relax split"].firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 3.0), "Split tab must show the native split slider")
         let percentLabel = app.staticTexts.matching(
             NSPredicate(format: "label ENDSWITH %@", "% work")
         ).firstMatch
         XCTAssertTrue(percentLabel.waitForExistence(timeout: 3.0))
 
-        track.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).press(forDuration: 0.2)
+        slider.adjust(toNormalizedSliderPosition: 0.25)
         XCTAssertTrue(waitForPercent(percentLabel, in: 15...35),
-                      "Press at 25% must set about 25% work, got \(percentLabel.label)")
+                      "Slider at 25% must set about 25% work, got \(percentLabel.label)")
         saveScreenshot("09b_report_sheet_split_25")
 
-        track.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+        slider.adjust(toNormalizedSliderPosition: 0.6)
         XCTAssertTrue(waitForPercent(percentLabel, in: 50...70),
-                      "Tap at 60% must set about 60% work, got \(percentLabel.label)")
+                      "Slider at 60% must set about 60% work, got \(percentLabel.label)")
 
-        track.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: track.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        slider.adjust(toNormalizedSliderPosition: 0.9)
         XCTAssertTrue(waitForPercent(percentLabel, in: 80...100),
-                      "Drag to 90% must set about 90% work, got \(percentLabel.label)")
+                      "Slider at 90% must set about 90% work, got \(percentLabel.label)")
         saveScreenshot("09c_report_sheet_split_90")
 
         // Restore the shared sample split, then close the sheet.

@@ -833,4 +833,259 @@ final class WorkRelaxRatioTests: XCTestCase {
         XCTAssertEqual(relaxSplit.work + relaxSplit.relax, 3600)
     }
 
+    // MARK: - 9. Widget Live Merge, Manual Adjustments & Unified Freshness
+
+    func testWidgetMergePreservesNegativeManualAdjustmentWhenLiveTotalsGrow() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Chicago")!
+        let snapshotTime = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 14, minute: 0))!
+        let liveTime = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 15, minute: 15))!
+        let todayKey = ScreenTimeMonitorBridge.dayKey(for: liveTime, calendar: calendar)
+
+        // App recorded 120m raw work, 60m raw relax, and a -30m manual work adjustment (displaying 90m / 60m).
+        let appSnapshot = WidgetSnapshot(
+            generatedAt: snapshotTime,
+            lastUpdatedAt: snapshotTime,
+            isStale: false,
+            dataSource: .liveScreenTime,
+            todayDateLabel: "Thu, Dec 17",
+            workMinutes: 90,
+            relaxMinutes: 60,
+            rawWorkMinutes: 120,
+            rawRelaxMinutes: 60,
+            manualWorkAdjustmentMinutes: -30,
+            manualRelaxAdjustmentMinutes: 0,
+            ratioFormatted: "1.5 : 1"
+        )
+
+        // Screen Time monitor later ticks up to 150m raw work while the app is closed.
+        let liveTotals = MonitorLiveTotals(
+            dayKey: todayKey,
+            workMinutes: 150,
+            relaxMinutes: 60,
+            updatedAt: liveTime
+        )
+
+        let merged = appSnapshot.applyingLiveTotals(
+            liveTotals,
+            todayAdjustment: SharedDayAdjustment(workSeconds: -1800, relaxSeconds: 0),
+            now: liveTime,
+            calendar: calendar
+        )
+
+        XCTAssertEqual(merged.rawWorkMinutes, 150)
+        XCTAssertEqual(merged.workMinutes, 120, "Negative -30m manual adjustment must stay subtracted from 150m live work")
+        XCTAssertEqual(merged.relaxMinutes, 60)
+        XCTAssertEqual(merged.ratioFormatted, "2.0 : 1")
+        XCTAssertEqual(merged.lastUpdatedAt, liveTime)
+        XCTAssertFalse(merged.isStale)
+    }
+
+    func testWidgetMergePreservesPositiveAdjustmentAndRecoversFromZeroClamp() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Chicago")!
+        let t1 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 10, minute: 0))!
+        let t2 = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 11, minute: 0))!
+        let todayKey = ScreenTimeMonitorBridge.dayKey(for: t2, calendar: calendar)
+
+        // Raw work 60m + manual +30m = 90m; raw relax 20m + manual -45m = clamped 0m.
+        let appSnapshot = WidgetSnapshot(
+            generatedAt: t1,
+            lastUpdatedAt: t1,
+            isStale: false,
+            dataSource: .liveScreenTime,
+            workMinutes: 90,
+            relaxMinutes: 0,
+            rawWorkMinutes: 60,
+            rawRelaxMinutes: 20,
+            manualWorkAdjustmentMinutes: 30,
+            manualRelaxAdjustmentMinutes: -45,
+            ratioFormatted: "—"
+        )
+
+        // Live totals grow to 90m work and 60m relax.
+        let merged = appSnapshot.applyingLiveTotals(
+            MonitorLiveTotals(dayKey: todayKey, workMinutes: 90, relaxMinutes: 60, updatedAt: t2),
+            todayAdjustment: SharedDayAdjustment(workSeconds: 1800, relaxSeconds: -2700),
+            now: t2,
+            calendar: calendar
+        )
+
+        XCTAssertEqual(merged.workMinutes, 120, "90m live work + 30m positive adjustment = 120m")
+        XCTAssertEqual(merged.relaxMinutes, 15, "60m live relax - 45m negative adjustment = 15m")
+        XCTAssertEqual(merged.ratioFormatted, "8.0 : 1")
+    }
+
+    func testWidgetMergeResetsAcrossMidnightAndRespectsNonLiveDataSources() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Chicago")!
+        let yesterday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 21, minute: 0))!
+        let today = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 9, minute: 30))!
+        let todayKey = ScreenTimeMonitorBridge.dayKey(for: today, calendar: calendar)
+
+        let yesterdaySnapshot = WidgetSnapshot(
+            generatedAt: yesterday,
+            lastUpdatedAt: yesterday,
+            isStale: false,
+            dataSource: .liveScreenTime,
+            workMinutes: 240,
+            relaxMinutes: 60,
+            rawWorkMinutes: 240,
+            rawRelaxMinutes: 60,
+            manualWorkAdjustmentMinutes: -30,
+            manualRelaxAdjustmentMinutes: 0,
+            ratioFormatted: "4.0 : 1"
+        )
+
+        // Midnight rollover with today's live totals resets raw totals and drops yesterday's adjustments.
+        let rolledOver = yesterdaySnapshot.applyingLiveTotals(
+            MonitorLiveTotals(dayKey: todayKey, workMinutes: 45, relaxMinutes: 15, updatedAt: today),
+            todayAdjustment: nil,
+            now: today,
+            calendar: calendar
+        )
+        XCTAssertEqual(rolledOver.workMinutes, 45)
+        XCTAssertEqual(rolledOver.relaxMinutes, 15)
+        XCTAssertEqual(rolledOver.ratioFormatted, "3.0 : 1")
+        XCTAssertFalse(rolledOver.isStale)
+
+        // Sample or manual-only snapshots must never be overwritten by Screen Time monitor totals.
+        let manualSnapshot = WidgetSnapshot(
+            generatedAt: today,
+            lastUpdatedAt: today,
+            isStale: false,
+            dataSource: .manualOnly,
+            workMinutes: 30,
+            relaxMinutes: 30,
+            rawWorkMinutes: 0,
+            rawRelaxMinutes: 0,
+            manualWorkAdjustmentMinutes: 30,
+            manualRelaxAdjustmentMinutes: 30,
+            ratioFormatted: "1.0 : 1"
+        )
+        let untouched = manualSnapshot.applyingLiveTotals(
+            MonitorLiveTotals(dayKey: todayKey, workMinutes: 180, relaxMinutes: 10, updatedAt: today),
+            todayAdjustment: SharedDayAdjustment(workSeconds: 1800, relaxSeconds: 1800),
+            now: today,
+            calendar: calendar
+        )
+        XCTAssertEqual(untouched.workMinutes, 30)
+        XCTAssertEqual(untouched.relaxMinutes, 30)
+        XCTAssertEqual(untouched.ratioFormatted, "1.0 : 1")
+    }
+
+    @MainActor
+    func testAppHeaderAndWidgetShareSameCalendarDayFreshnessRule() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Chicago")!
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 9, minute: 0))!
+        let fourHoursLaterSameDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 13, minute: 0))!
+        let nextDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 9, minute: 0))!
+
+        // 4 hours later on the SAME calendar day: NOT stale in RefreshState, AppDataStore, or Widget.
+        let refreshSameDay = RefreshState(status: .fresh, lastAttemptAt: morning, lastSuccessAt: morning)
+        XCTAssertFalse(refreshSameDay.isStale(relativeTo: fourHoursLaterSameDay, calendar: calendar))
+
+        let widgetSameDay = WidgetSnapshot(
+            generatedAt: morning,
+            lastUpdatedAt: morning,
+            isStale: false,
+            dataSource: .liveScreenTime,
+            workMinutes: 60,
+            relaxMinutes: 30
+        ).applyingLiveTotals(nil, now: fourHoursLaterSameDay, calendar: calendar)
+        XCTAssertFalse(widgetSameDay.isStale)
+
+        // Next calendar day with no new data: STALE in both RefreshState and Widget.
+        XCTAssertTrue(refreshSameDay.isStale(relativeTo: nextDay, calendar: calendar))
+        let widgetNextDay = WidgetSnapshot(
+            generatedAt: morning,
+            lastUpdatedAt: morning,
+            isStale: false,
+            dataSource: .liveScreenTime,
+            workMinutes: 60,
+            relaxMinutes: 30
+        ).applyingLiveTotals(nil, now: nextDay, calendar: calendar)
+        XCTAssertTrue(widgetNextDay.isStale)
+
+        // Explicit stale state (e.g., revoked permission): STALE in both.
+        let explicitStale = RefreshState(status: .stale, lastAttemptAt: morning, lastSuccessAt: morning)
+        XCTAssertTrue(explicitStale.isStale(relativeTo: fourHoursLaterSameDay, calendar: calendar))
+        let widgetExplicitStale = WidgetSnapshot(
+            generatedAt: morning,
+            lastUpdatedAt: morning,
+            isStale: true,
+            dataSource: .liveScreenTime,
+            workMinutes: 60,
+            relaxMinutes: 30
+        ).applyingLiveTotals(nil, now: fourHoursLaterSameDay, calendar: calendar)
+        XCTAssertTrue(widgetExplicitStale.isStale)
+    }
+
+    func testMonitoringMilestoneTiersRespectApplePerScheduleLimit() {
+        let tiers = ScreenTimeSharedConstants.monitoringMilestoneTiers
+        XCTAssertEqual(tiers.count, ScreenTimeSharedConstants.workDailyActivityNames.count)
+        XCTAssertEqual(tiers.count, ScreenTimeSharedConstants.relaxDailyActivityNames.count)
+        for tier in tiers {
+            XCTAssertLessThanOrEqual(tier.count, 20, "Each DeviceActivity schedule is capped at 20 events by iOS")
+        }
+        let flattened = ScreenTimeSharedConstants.monitoringMilestonesMinutes
+        XCTAssertEqual(flattened, flattened.sorted())
+        XCTAssertEqual(Set(flattened).count, flattened.count)
+        XCTAssertGreaterThanOrEqual(flattened.last ?? 0, 600)
+    }
+
+    func testWidgetReloadThrottleCollapsesCatchUpBurstAndEnforcesDailyBudget() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BalanceThrottleTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Chicago")!
+        let start = calendar.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 12, minute: 0))!
+
+        // Simulate a 30-milestone catch-up burst arriving within 0.6 seconds (20ms apart).
+        var burstReloads = 0
+        for step in 1...30 {
+            let t = start.addingTimeInterval(Double(step - 1) * 0.02)
+            if WidgetReloadThrottle.shouldReload(now: t, totalMinutes: step * 5, calendar: calendar, in: tempDir) {
+                burstReloads += 1
+            }
+        }
+        XCTAssertEqual(burstReloads, 1, "Rapid catch-up milestones within <1.5s must collapse to a single leading reload")
+
+        // 1.6s later the trailing coalescer fires with the final 150m total (jump = 145m >= 15m): allowed once!
+        let settled = start.addingTimeInterval(2.2)
+        XCTAssertTrue(WidgetReloadThrottle.shouldReload(now: settled, totalMinutes: 150, calendar: calendar, in: tempDir))
+
+        // 10s later a normal +5m milestone arrives inside the 120s cooldown: throttled.
+        XCTAssertFalse(WidgetReloadThrottle.shouldReload(now: settled.addingTimeInterval(10), totalMinutes: 155, calendar: calendar, in: tempDir))
+
+        // 125s later the cooldown has passed: allowed.
+        XCTAssertTrue(WidgetReloadThrottle.shouldReload(now: settled.addingTimeInterval(125), totalMinutes: 155, calendar: calendar, in: tempDir))
+
+        // Daily budget cap stops reloads after maxReloadsPerDay (45), then resets cleanly the next day.
+        var cursor = settled.addingTimeInterval(125)
+        var totalAllowed = 3
+        for idx in 1...60 {
+            cursor = cursor.addingTimeInterval(130)
+            if WidgetReloadThrottle.shouldReload(
+                now: cursor,
+                totalMinutes: 155 + idx * 5,
+                maxReloadsPerDay: 10,
+                calendar: calendar,
+                in: tempDir
+            ) {
+                totalAllowed += 1
+            }
+        }
+        // 60 milestones over 2h10m: the cooldown stretches but reloads do not stop.
+        XCTAssertGreaterThan(totalAllowed, 7)
+        XCTAssertLessThan(totalAllowed, 16, "A spent budget must slow reloads to protect WidgetKit's daily budget")
+
+        let nextDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 8, minute: 0))!
+        XCTAssertTrue(WidgetReloadThrottle.shouldReload(now: nextDay, totalMinutes: 5, maxReloadsPerDay: 10, calendar: calendar, in: tempDir))
+    }
+
 }

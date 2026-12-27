@@ -6,6 +6,75 @@ import WidgetKit
 #if canImport(UIKit)
 import UIKit
 #endif
+#if canImport(UserNotifications)
+import UserNotifications
+#endif
+
+public enum GoalReminderScheduler {
+    private static let idPrefix = "com.projectstreak.balance.goalReminder."
+
+    public static func identifier(for goalID: UUID) -> String {
+        "\(idPrefix)\(goalID.uuidString)"
+    }
+
+    public static func syncReminder(for goal: Goal) {
+        #if canImport(UserNotifications)
+        let center = UNUserNotificationCenter.current()
+        let requestID = identifier(for: goal.id)
+
+        guard goal.isActive && goal.reminderEnabled else {
+            center.removePendingNotificationRequests(withIdentifiers: [requestID])
+            return
+        }
+
+        let content = UNMutableNotificationContent()
+        content.title = "Balance Check-In"
+        content.body = "\(goal.type.title): \(goal.targetFormattedSummary)."
+        content.sound = .default
+
+        var comps = DateComponents()
+        comps.hour = max(0, min(23, goal.reminderHour))
+        comps.minute = max(0, min(59, goal.reminderMinute))
+        let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
+        let request = UNNotificationRequest(identifier: requestID, content: content, trigger: trigger)
+
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                center.removePendingNotificationRequests(withIdentifiers: [requestID])
+                center.add(request)
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                    guard granted else { return }
+                    center.removePendingNotificationRequests(withIdentifiers: [requestID])
+                    center.add(request)
+                }
+            default:
+                break
+            }
+        }
+        #endif
+    }
+
+    public static func removeReminder(for goalID: UUID) {
+        #if canImport(UserNotifications)
+        UNUserNotificationCenter.current()
+            .removePendingNotificationRequests(withIdentifiers: [identifier(for: goalID)])
+        #endif
+    }
+
+    public static func removeAllReminders() {
+        #if canImport(UserNotifications)
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { requests in
+            let ids = requests.map(\.identifier).filter { $0.hasPrefix(idPrefix) }
+            if !ids.isEmpty {
+                center.removePendingNotificationRequests(withIdentifiers: ids)
+            }
+        }
+        #endif
+    }
+}
 
 public struct PersistedAppStatePayload: Codable, Sendable {
     public static let currentSchemaVersion = 2
@@ -155,7 +224,12 @@ public enum WidgetBridgeStore {
     ]
 
     @Published public var preferences: UserPreferences {
-        didSet { invalidateReportCache() }
+        didSet {
+            invalidateReportCache()
+            if !inMemoryOnly {
+                HapticManager.isEnabled = preferences.hapticsEnabled
+            }
+        }
     }
     @Published public var classifications: [AppClassification] {
         didSet { invalidateReportCache() }
@@ -211,6 +285,7 @@ public enum WidgetBridgeStore {
     private var previousSampleAdjustmentsSnapshot: [ManualAdjustment]?
 
     private let storageFileURL: URL?
+    private let inMemoryOnly: Bool
 
     public enum AppTab: String, CaseIterable, Identifiable, Sendable {
         case overview
@@ -252,6 +327,7 @@ public enum WidgetBridgeStore {
         self.customRangeStart = cal.date(byAdding: .day, value: -13, to: todayStart) ?? todayStart
         self.customRangeEnd = todayStart
 
+        self.inMemoryOnly = inMemoryOnly
         if inMemoryOnly {
             self.storageFileURL = nil
         } else {
@@ -286,6 +362,7 @@ public enum WidgetBridgeStore {
 
         if !inMemoryOnly {
             loadFromDisk(initialNow: initialNow)
+            HapticManager.isEnabled = preferences.hapticsEnabled
         } else {
             sanitizeAndMigrateClassificationsIfNeeded(referenceDate: initialNow)
         }
@@ -773,6 +850,22 @@ public enum WidgetBridgeStore {
         return insertedCount
     }
 
+    /// Removes today's single-device monitor buckets when the user edits their
+    /// Work/Relax app selections so freshly fired thresholds replace old watermarks.
+    public func clearTodayMonitorBuckets(now: Date = Date()) {
+        let dayStart = activeCalendar.startOfDay(for: now)
+        let dayEnd = activeCalendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+        let before = personalBuckets.count
+        personalBuckets.removeAll { bucket in
+            bucket.appTokenID.hasPrefix("token.monitor.") &&
+            bucket.intervalStart >= dayStart &&
+            bucket.intervalEnd <= dayEnd
+        }
+        if personalBuckets.count != before {
+            persistAndSync(now: now)
+        }
+    }
+
     /// Synchronizes multi-device daily snapshots (combining MacBook Air + iPhone + iPad Screen Time)
     /// into 24-hour `UsageBucket` slices so both Daily Ratio and Activity Rhythm reflect all devices.
     @discardableResult
@@ -1056,6 +1149,11 @@ public enum WidgetBridgeStore {
         } else {
             goals.append(updatedGoal)
         }
+        if !inMemoryOnly {
+            for g in goals {
+                GoalReminderScheduler.syncReminder(for: g)
+            }
+        }
         triggerHaptic(.success)
         persistAndSync(now: now)
     }
@@ -1073,13 +1171,71 @@ public enum WidgetBridgeStore {
             goals[idx].pausedAt = now
         }
         goals[idx].updatedAt = now
+        if !inMemoryOnly {
+            for g in goals {
+                GoalReminderScheduler.syncReminder(for: g)
+            }
+        }
         triggerHaptic(.selection)
         persistAndSync(now: now)
     }
 
-    public func deleteGoal(id: UUID, now: Date = Date()) {
-        goals.removeAll { $0.id == id }
+    /// A removed goal and the position it held, so Undo can put it back unchanged.
+    public struct DeletedGoal: Equatable, Sendable {
+        public let index: Int
+        public let goal: Goal
+    }
+
+    @discardableResult
+    public func deleteGoal(id: UUID, now: Date = Date()) -> [DeletedGoal] {
+        deleteGoals(ids: [id], now: now)
+    }
+
+    /// Removes every listed goal with a single save. Returns what was removed, in list order.
+    @discardableResult
+    public func deleteGoals(ids: Set<UUID>, now: Date = Date()) -> [DeletedGoal] {
+        let removed = goals.enumerated()
+            .filter { ids.contains($0.element.id) }
+            .map { DeletedGoal(index: $0.offset, goal: $0.element) }
+        guard !removed.isEmpty else { return [] }
+
+        goals.removeAll { ids.contains($0.id) }
+        if !inMemoryOnly {
+            for item in removed {
+                GoalReminderScheduler.removeReminder(for: item.goal.id)
+            }
+        }
         triggerHaptic(.warning)
+        persistAndSync(now: now)
+        return removed
+    }
+
+    /// Reinserts deleted goals at their old positions with their old values.
+    public func restoreGoals(_ deleted: [DeletedGoal], now: Date = Date()) {
+        let missing = deleted
+            .sorted { $0.index < $1.index }
+            .filter { item in !goals.contains { $0.id == item.goal.id } }
+        guard !missing.isEmpty else { return }
+
+        var restored = goals
+        for item in missing {
+            // A goal of the same type may have been activated since the delete.
+            // Pause it so one active goal per type still holds.
+            if item.goal.isActive {
+                for idx in restored.indices where restored[idx].type == item.goal.type && restored[idx].isActive {
+                    restored[idx].pausedAt = now
+                    restored[idx].updatedAt = now
+                }
+            }
+            restored.insert(item.goal, at: min(item.index, restored.count))
+        }
+        goals = restored
+        if !inMemoryOnly {
+            for g in goals {
+                GoalReminderScheduler.syncReminder(for: g)
+            }
+        }
+        triggerHaptic(.success)
         persistAndSync(now: now)
     }
 
@@ -1339,6 +1495,9 @@ public enum WidgetBridgeStore {
         previousPersonalAdjustmentsSnapshot = nil
         previousSampleAdjustmentsSnapshot = nil
         refreshState = RefreshState(status: .fresh, lastAttemptAt: now, lastSuccessAt: now, failureCategory: .none)
+        if !inMemoryOnly {
+            GoalReminderScheduler.removeAllReminders()
+        }
         triggerHaptic(.warning)
         persistAndSync(now: now)
     }
@@ -1389,7 +1548,8 @@ public enum WidgetBridgeStore {
             adjustmentsByDayKey: adjustmentsMap,
             activeGoals: goalConfigs,
             preferredChartStyleRaw: preferences.preferredChartStyle.rawValue,
-            appWorkSplits: workSplits
+            appWorkSplits: workSplits,
+            hapticsEnabled: preferences.hapticsEnabled
         ))
         hostConfigRevision &+= 1
     }
@@ -1514,6 +1674,31 @@ public enum WidgetBridgeStore {
         }
     }
 
+    public func latestDataUpdatedAt(
+        now: Date = Date(),
+        containerURL: URL? = ScreenTimeMonitorBridge.defaultContainerDirectoryURL
+    ) -> Date? {
+        let liveTotals: MonitorLiveTotals? = (preferences.activeDataSource == .liveScreenTime)
+            ? ScreenTimeMonitorBridge.liveTotals(now: now, calendar: activeCalendar, in: containerURL)
+            : nil
+        return [liveTotals?.updatedAt, refreshState.lastSuccessAt]
+            .compactMap { $0 }
+            .max()
+    }
+
+    public func isDataStale(
+        relativeTo now: Date = Date(),
+        containerURL: URL? = ScreenTimeMonitorBridge.defaultContainerDirectoryURL
+    ) -> Bool {
+        let updatedAt = latestDataUpdatedAt(now: now, containerURL: containerURL)
+        return DataFreshness.isStale(
+            lastUpdatedAt: updatedAt,
+            explicitlyStale: refreshState.status == .stale,
+            now: now,
+            calendar: activeCalendar
+        )
+    }
+
     public func syncWidgetSnapshot(now: Date = Date()) {
         let today = todayReport(now: now)
         let report30 = report(for: .trailing30Days, now: now)
@@ -1542,10 +1727,18 @@ public enum WidgetBridgeStore {
         dateFormatter.timeZone = activeCalendar.timeZone
         dateFormatter.dateFormat = "EEE, MMM d"
 
+        let dataTime = latestDataUpdatedAt(now: now) ?? now
+        let isStaleNow = DataFreshness.isStale(
+            lastUpdatedAt: dataTime,
+            explicitlyStale: refreshState.status == .stale,
+            now: now,
+            calendar: activeCalendar
+        )
+
         let snapshot = WidgetSnapshot(
             generatedAt: now,
-            lastUpdatedAt: now,
-            isStale: refreshState.isStale(relativeTo: now),
+            lastUpdatedAt: dataTime,
+            isStale: isStaleNow,
             hasRefreshError: refreshState.status == .failed,
             permissionState: permissionState,
             dataSource: preferences.activeDataSource,
@@ -1554,6 +1747,10 @@ public enum WidgetBridgeStore {
             todayDateLabel: dateFormatter.string(from: now),
             workMinutes: today.totalWorkMinutes,
             relaxMinutes: today.totalRelaxMinutes,
+            rawWorkMinutes: today.rawWorkMinutes,
+            rawRelaxMinutes: today.rawRelaxMinutes,
+            manualWorkAdjustmentMinutes: today.manualWorkMinutes,
+            manualRelaxAdjustmentMinutes: today.manualRelaxMinutes,
             unclassifiedMinutes: today.totalUnclassifiedMinutes,
             ratioFormatted: today.ratioDisplay,
             ratioSubtitle: today.ratioExplanation,

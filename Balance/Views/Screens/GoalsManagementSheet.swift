@@ -6,10 +6,14 @@ import UserNotifications
 public struct GoalsManagementSheet: View {
     @EnvironmentObject private var store: AppDataStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var goalToEdit: Goal? = nil
     @State private var showNewGoalDialog: Bool = false
-    @State private var goalPendingDelete: Goal? = nil
+    @State private var isSelecting = false
+    @State private var selectedIDs: Set<UUID> = []
+    @State private var confirmBulkDelete = false
+    @State private var undoableDeletion: [AppDataStore.DeletedGoal] = []
 
     public var isModal: Bool
 
@@ -21,57 +25,80 @@ public struct GoalsManagementSheet: View {
         ZStack(alignment: .bottomTrailing) {
             BrandTheme.canvasMidnight.ignoresSafeArea()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
-                    if store.goals.isEmpty {
-                        VStack(spacing: 12) {
-                            Image(systemName: "target")
-                                .font(.system(size: 40))
-                                .foregroundStyle(BrandTheme.textSecondary)
-                            Text("No Active Targets")
-                                .font(BrandTheme.displayFont(size: 18, weight: .bold))
-                                .foregroundStyle(BrandTheme.textPrimary)
-                            Text("Tap + to create your daily ratio target.")
-                                .font(BrandTheme.captionFont(size: 13, weight: .regular))
-                                .foregroundStyle(BrandTheme.textSecondary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 60)
-                    } else {
-                        VStack(spacing: 12) {
-                            ForEach(store.goals) { goal in
-                                configuredGoalCard(goal)
-                            }
-                        }
+            if store.goals.isEmpty {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        Image(systemName: "target")
+                            .font(.system(size: 40))
+                            .foregroundStyle(BrandTheme.textSecondary)
+                        Text("No Active Targets")
+                            .font(BrandTheme.displayFont(size: 18, weight: .bold))
+                            .foregroundStyle(BrandTheme.textPrimary)
+                        Text("Tap + to create your daily ratio target.")
+                            .font(BrandTheme.captionFont(size: 13, weight: .regular))
+                            .foregroundStyle(BrandTheme.textSecondary)
+                            .multilineTextAlignment(.center)
                     }
-
-                    Spacer(minLength: 32)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 60)
+                    .padding(.horizontal, BrandTheme.screenGutter)
+                    .padding(.top, BrandTheme.spacingMD)
                 }
-                .padding(.horizontal, BrandTheme.screenGutter)
-                .padding(.top, BrandTheme.spacingMD)
+            } else {
+                goalList
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Sits inside the safe area, so it stays above the floating tab bar.
+            if isSelecting {
+                bulkActionBar
+            } else if !undoableDeletion.isEmpty {
+                undoBar
             }
         }
         .navigationTitle("Goals")
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                HStack(spacing: 12) {
-                    Button {
+            if isSelecting {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(allSelected ? "Deselect All" : "Select All") {
                         HapticManager.selection()
-                        showNewGoalDialog = true
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .semibold))
+                        selectedIDs = allSelected ? [] : Set(store.goals.map(\.id))
                     }
-                    .accessibilityLabel("Add New Goal")
-
-                    if isModal {
-                        Button("Done") {
-                            dismiss()
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") {
+                        endSelecting()
+                    }
+                    .font(BrandTheme.displayFont(size: 15, weight: .semibold))
+                    .foregroundStyle(BrandTheme.accentBlue)
+                }
+            } else {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 12) {
+                        if !store.goals.isEmpty {
+                            Button("Select") {
+                                beginSelecting()
+                            }
+                            .font(BrandTheme.displayFont(size: 15, weight: .semibold))
                         }
-                        .font(BrandTheme.displayFont(size: 15, weight: .semibold))
-                        .foregroundStyle(BrandTheme.accentBlue)
+
+                        Button {
+                            HapticManager.selection()
+                            showNewGoalDialog = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        .accessibilityLabel("Add New Goal")
+
+                        if isModal {
+                            Button("Done") {
+                                dismiss()
+                            }
+                            .font(BrandTheme.displayFont(size: 15, weight: .semibold))
+                            .foregroundStyle(BrandTheme.accentBlue)
+                        }
                     }
                 }
             }
@@ -85,23 +112,196 @@ public struct GoalsManagementSheet: View {
                 .environmentObject(store)
         }
         .alert(
-            "Delete Goal?",
-            isPresented: Binding(
-                get: { goalPendingDelete != nil },
-                set: { if !$0 { goalPendingDelete = nil } }
-            ),
-            presenting: goalPendingDelete
-        ) { goal in
-            Button("Delete Goal", role: .destructive) {
-                HapticManager.success()
-                store.deleteGoal(id: goal.id)
-                goalPendingDelete = nil
+            selectedIDs.count == 1 ? "Delete 1 Goal?" : "Delete \(selectedIDs.count) Goals?",
+            isPresented: $confirmBulkDelete
+        ) {
+            Button("Delete", role: .destructive) {
+                deleteSelected()
             }
-            Button("Cancel", role: .cancel) {
-                goalPendingDelete = nil
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This cannot be undone.")
+        }
+        .onChange(of: store.goals) { _, goals in
+            selectedIDs.formIntersection(goals.map(\.id))
+            if goals.isEmpty {
+                isSelecting = false
             }
-        } message: { goal in
-            Text("Remove '\(goal.type.title)' (\(goal.targetFormattedSummary))?")
+        }
+        .task(id: undoableDeletion.map(\.goal.id)) {
+            guard !undoableDeletion.isEmpty else { return }
+            // VoiceOver users need longer to reach the button.
+            try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 20 : 5))
+            guard !Task.isCancelled else { return }
+            withAnimation(motion) { undoableDeletion = [] }
+        }
+    }
+
+    // MARK: - List
+
+    private var goalList: some View {
+        List {
+            ForEach(store.goals) { goal in
+                goalRow(goal)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 6, leading: BrandTheme.screenGutter, bottom: 6, trailing: BrandTheme.screenGutter))
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .contentMargins(.top, BrandTheme.spacingMD - 6, for: .scrollContent)
+        .contentMargins(.bottom, 32, for: .scrollContent)
+    }
+
+    private func goalRow(_ goal: Goal) -> some View {
+        let isSelected = selectedIDs.contains(goal.id)
+        // The row content is one VoiceOver element; in select mode the overlay replaces it.
+        return HStack(spacing: 12) {
+            if isSelecting {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(isSelected ? BrandTheme.accentBlue : BrandTheme.textSecondary)
+            }
+            configuredGoalCard(goal)
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            if !isSelecting {
+                Button("Select") { beginSelecting(goal.id) }
+                Button("Delete") { deleteWithUndo(goal) }
+            }
+        }
+        .accessibilityHidden(isSelecting)
+        .overlay {
+            // In select mode the whole row toggles and the card buttons are covered.
+            if isSelecting {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { toggleSelection(goal.id) }
+                    .accessibilityElement()
+                    .accessibilityLabel("\(goal.type.title), \(goal.targetFormattedSummary), \(goal.isActive ? "active" : "paused")")
+                    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { toggleSelection(goal.id) }
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if !isSelecting {
+                Button(role: .destructive) {
+                    deleteWithUndo(goal)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                // The app-wide accent would otherwise turn this blue.
+                .tint(BrandTheme.alertRed)
+            }
+        }
+        .contextMenu {
+            if !isSelecting {
+                Button {
+                    goalToEdit = goal
+                } label: {
+                    Label("Edit", systemImage: "pencil")
+                }
+                Button {
+                    beginSelecting(goal.id)
+                } label: {
+                    Label("Select", systemImage: "checkmark.circle")
+                }
+                Button(role: .destructive) {
+                    deleteWithUndo(goal)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    // MARK: - Bottom Bars
+
+    private var bulkActionBar: some View {
+        Button(role: .destructive) {
+            confirmBulkDelete = true
+        } label: {
+            Label("Delete (\(selectedIDs.count))", systemImage: "trash")
+                .font(BrandTheme.displayFont(size: 15, weight: .bold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .foregroundStyle(Color.white)
+                .background(Capsule().fill(BrandTheme.alertRed))
+        }
+        .buttonStyle(PressStyle())
+        .disabled(selectedIDs.isEmpty)
+        .opacity(selectedIDs.isEmpty ? 0.4 : 1)
+        .padding(.horizontal, BrandTheme.screenGutter)
+        .padding(.vertical, 8)
+    }
+
+    private var undoBar: some View {
+        HStack {
+            Text("Goal deleted")
+                .font(BrandTheme.captionFont(size: 13, weight: .semibold))
+                .foregroundStyle(BrandTheme.textPrimary)
+            Spacer()
+            Button("Undo") {
+                let deleted = undoableDeletion
+                withAnimation(motion) {
+                    undoableDeletion = []
+                    store.restoreGoals(deleted)
+                }
+            }
+            .font(BrandTheme.displayFont(size: 14, weight: .bold))
+            .foregroundStyle(BrandTheme.accentBlue)
+        }
+        .telemetryCard(padding: 14, cornerRadius: 16)
+        .padding(.horizontal, BrandTheme.screenGutter)
+        .padding(.vertical, 8)
+    }
+
+    // MARK: - Selection & Deletion
+
+    private var motion: Animation? {
+        reduceMotion ? nil : .snappy
+    }
+
+    private var allSelected: Bool {
+        !store.goals.isEmpty && selectedIDs.count == store.goals.count
+    }
+
+    private func beginSelecting(_ id: UUID? = nil) {
+        HapticManager.mediumImpact()
+        withAnimation(motion) {
+            selectedIDs = id.map { [$0] } ?? []
+            undoableDeletion = []
+            isSelecting = true
+        }
+    }
+
+    private func endSelecting() {
+        withAnimation(motion) {
+            isSelecting = false
+            selectedIDs = []
+        }
+    }
+
+    private func toggleSelection(_ id: UUID) {
+        HapticManager.selection()
+        selectedIDs.formSymmetricDifference([id])
+    }
+
+    // The store plays the warning haptic for both delete paths.
+    private func deleteWithUndo(_ goal: Goal) {
+        withAnimation(motion) {
+            undoableDeletion = store.deleteGoal(id: goal.id)
+        }
+        AccessibilityNotification.Announcement("Goal deleted. Undo available.").post()
+    }
+
+    private func deleteSelected() {
+        withAnimation(motion) {
+            _ = store.deleteGoals(ids: selectedIDs)
+            endSelecting()
         }
     }
 
@@ -130,13 +330,25 @@ public struct GoalsManagementSheet: View {
                 .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
                 .foregroundStyle(BrandTheme.textPrimary)
 
+            if goal.reminderEnabled && goal.isActive {
+                HStack(spacing: 6) {
+                    Image(systemName: "bell.badge.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(BrandTheme.accentBlue)
+                    Text("Daily reminder at \(formattedReminderTime(hour: goal.reminderHour, minute: goal.reminderMinute))")
+                        .font(BrandTheme.captionFont(size: 12, weight: .medium))
+                        .foregroundStyle(BrandTheme.textSecondary)
+                }
+            }
+
             HStack(spacing: 12) {
                 // Edit Button opening separate dialog
                 Button {
                     HapticManager.selection()
                     goalToEdit = goal
                 } label: {
-                    Label("Edit", systemImage: "pencil")
+                    // Not Label: inside a List it reserves a wide icon column.
+                    HStack(spacing: 6) { Image(systemName: "pencil"); Text("Edit") }
                         .font(BrandTheme.captionFont(size: 12, weight: .bold))
                         .foregroundStyle(BrandTheme.accentBlue)
                         .padding(.horizontal, 12)
@@ -149,26 +361,27 @@ public struct GoalsManagementSheet: View {
                     HapticManager.selection()
                     store.toggleGoalPause(id: goal.id)
                 } label: {
-                    Label(goal.isActive ? "Pause" : "Resume", systemImage: goal.isActive ? "pause.circle" : "play.circle")
+                    HStack(spacing: 6) {
+                        Image(systemName: goal.isActive ? "pause.circle" : "play.circle")
+                        Text(goal.isActive ? "Pause" : "Resume")
+                    }
                         .font(BrandTheme.captionFont(size: 12, weight: .semibold))
                         .foregroundStyle(BrandTheme.textSecondary)
                 }
                 .buttonStyle(PressStyle(scaleAmount: 0.94))
 
                 Spacer()
-
-                Button(role: .destructive) {
-                    HapticManager.mediumImpact()
-                    goalPendingDelete = goal
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(BrandTheme.alertRed)
-                }
-                .buttonStyle(PressStyle(scaleAmount: 0.92))
             }
         }
         .telemetryCard(padding: 16, cornerRadius: 20)
+    }
+
+    private func formattedReminderTime(hour: Int, minute: Int) -> String {
+        var comps = DateComponents()
+        comps.hour = hour
+        comps.minute = minute
+        let date = Calendar.current.date(from: comps) ?? Date()
+        return date.formatted(date: .omitted, time: .shortened)
     }
 }
 
@@ -188,6 +401,8 @@ public struct GoalEditorDialogView: View {
     @State private var minRatio: Double = 1.5
     @State private var maxRatio: Double = 3.0
     @State private var reminderEnabled: Bool = false
+    @State private var reminderTime: Date = Calendar.current.date(from: DateComponents(hour: 20, minute: 0)) ?? Date()
+    @State private var reminderPermissionDenied: Bool = false
     @State private var validationError: String?
 
     public init(existingGoal: Goal?) {
@@ -344,10 +559,37 @@ public struct GoalEditorDialogView: View {
                         }
                         .telemetryCard()
 
-                        Toggle("Daily Reminder", isOn: $reminderEnabled)
-                            .font(BrandTheme.displayFont(size: 15, weight: .semibold))
-                            .foregroundStyle(BrandTheme.textPrimary)
-                            .tint(BrandTheme.accentBlue)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Toggle("Daily Reminder", isOn: $reminderEnabled)
+                                .font(BrandTheme.displayFont(size: 15, weight: .semibold))
+                                .foregroundStyle(BrandTheme.textPrimary)
+                                .tint(BrandTheme.accentBlue)
+                                .onChange(of: reminderEnabled) { _, enabled in
+                                    guard enabled else {
+                                        reminderPermissionDenied = false
+                                        return
+                                    }
+                                    checkReminderPermission()
+                                }
+
+                            if reminderEnabled {
+                                Divider().overlay(BrandTheme.divider)
+                                DatePicker(
+                                    "Reminder Time",
+                                    selection: $reminderTime,
+                                    displayedComponents: .hourAndMinute
+                                )
+                                .font(BrandTheme.captionFont(size: 14, weight: .medium))
+                                .foregroundStyle(BrandTheme.textPrimary)
+
+                                if reminderPermissionDenied {
+                                    Text("Notifications are disabled for Balance in iOS Settings. Enable them to receive daily reminders.")
+                                        .font(BrandTheme.captionFont(size: 11, weight: .medium))
+                                        .foregroundStyle(BrandTheme.alertRed)
+                                }
+                            }
+                        }
+                        .telemetryCard(padding: 16, cornerRadius: 18)
 
                         if let validationError {
                             Text(validationError)
@@ -362,7 +604,7 @@ public struct GoalEditorDialogView: View {
                                 .font(BrandTheme.displayFont(size: 15, weight: .bold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
-                                .foregroundStyle(Color.white)
+                                .foregroundStyle(BalanceDesign.onAction)
                                 .background(Capsule().fill(BrandTheme.accentBlue))
                         }
                         .buttonStyle(PressStyle())
@@ -396,12 +638,44 @@ public struct GoalEditorDialogView: View {
                         maxRatio = goal.maxRatio
                     }
                     reminderEnabled = goal.reminderEnabled
+                    reminderTime = Calendar.current.date(
+                        from: DateComponents(hour: goal.reminderHour, minute: goal.reminderMinute)
+                    ) ?? reminderTime
+                    if goal.reminderEnabled {
+                        checkReminderPermission()
+                    }
                 }
             }
         }
     }
 
+    private func checkReminderPermission() {
+        #if canImport(UserNotifications)
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                switch settings.authorizationStatus {
+                case .denied:
+                    reminderPermissionDenied = true
+                case .notDetermined:
+                    center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                        DispatchQueue.main.async {
+                            reminderPermissionDenied = !granted
+                        }
+                    }
+                default:
+                    reminderPermissionDenied = false
+                }
+            }
+        }
+        #endif
+    }
+
     private func saveGoal() {
+        let timeComps = Calendar.current.dateComponents([.hour, .minute], from: reminderTime)
+        let remHour = timeComps.hour ?? 20
+        let remMinute = timeComps.minute ?? 0
+
         switch selectedGoalType {
         case .dailyWorkTarget:
             let mins = workHours * 60 + workMinutesPart
@@ -410,7 +684,14 @@ public struct GoalEditorDialogView: View {
                 return
             }
             let goalId = existingGoal?.id ?? UUID()
-            store.upsertGoal(Goal(id: goalId, type: .dailyWorkTarget, targetMinutes: mins, reminderEnabled: reminderEnabled))
+            store.upsertGoal(Goal(
+                id: goalId,
+                type: .dailyWorkTarget,
+                targetMinutes: mins,
+                reminderEnabled: reminderEnabled,
+                reminderHour: remHour,
+                reminderMinute: remMinute
+            ))
 
         case .dailyRelaxCeiling:
             let mins = relaxHours * 60 + relaxMinutesPart
@@ -419,7 +700,14 @@ public struct GoalEditorDialogView: View {
                 return
             }
             let goalId = existingGoal?.id ?? UUID()
-            store.upsertGoal(Goal(id: goalId, type: .dailyRelaxCeiling, targetMinutes: mins, reminderEnabled: reminderEnabled))
+            store.upsertGoal(Goal(
+                id: goalId,
+                type: .dailyRelaxCeiling,
+                targetMinutes: mins,
+                reminderEnabled: reminderEnabled,
+                reminderHour: remHour,
+                reminderMinute: remMinute
+            ))
 
         case .workToRelaxRatioRange:
             guard maxRatio > minRatio else {
@@ -427,7 +715,15 @@ public struct GoalEditorDialogView: View {
                 return
             }
             let goalId = existingGoal?.id ?? UUID()
-            store.upsertGoal(Goal(id: goalId, type: .workToRelaxRatioRange, minRatio: minRatio, maxRatio: maxRatio, reminderEnabled: reminderEnabled))
+            store.upsertGoal(Goal(
+                id: goalId,
+                type: .workToRelaxRatioRange,
+                minRatio: minRatio,
+                maxRatio: maxRatio,
+                reminderEnabled: reminderEnabled,
+                reminderHour: remHour,
+                reminderMinute: remMinute
+            ))
         }
 
         HapticManager.success()

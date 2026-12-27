@@ -9,9 +9,7 @@ struct BalanceWidgetsBundle: WidgetBundle {
 
     @WidgetBundleBuilder
     var body: some Widget {
-        WorkRelaxSmallWidget()
-        WorkRelaxMediumWidget()
-        WorkRelaxLargeWidget()
+        BalanceWidget()
     }
 }
 
@@ -23,18 +21,29 @@ struct BalanceTimelineProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (BalanceWidgetEntry) -> Void) {
-        if context.isPreview {
+        let snapshot = LiveWidgetSnapshot.load()
+        // Show real data in the gallery too. Sample numbers appear only when the
+        // app has never written a snapshot, so a new install still looks complete.
+        if context.isPreview && snapshot.workMinutes + snapshot.relaxMinutes == 0 {
             completion(BalanceWidgetEntry(date: Date(), snapshot: .sample))
         } else {
-            completion(BalanceWidgetEntry(date: Date(), snapshot: WidgetBridgeStore.loadSnapshot()))
+            completion(BalanceWidgetEntry(date: Date(), snapshot: snapshot))
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<BalanceWidgetEntry>) -> Void) {
-        let entry = BalanceWidgetEntry(date: Date(), snapshot: WidgetBridgeStore.loadSnapshot())
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 15, to: Date()) ?? Date().addingTimeInterval(900)
-        let timeline = Timeline(entries: [entry], policy: .after(nextUpdate))
-        completion(timeline)
+        // Read the shared Screen Time monitor data again for every timeline, so the
+        // widget keeps moving while the app is closed. The monitor extension also
+        // reloads timelines each time a Work/Relax milestone is reached.
+        let now = Date()
+        var entries = [BalanceWidgetEntry(date: now, snapshot: LiveWidgetSnapshot.load(now: now))]
+        // Roll over at midnight even if WidgetKit grants no reload around then.
+        if let midnight = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)) {
+            entries.append(BalanceWidgetEntry(date: midnight, snapshot: LiveWidgetSnapshot.load(now: midnight)))
+        }
+        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 15, to: now)
+            ?? now.addingTimeInterval(900)
+        completion(Timeline(entries: entries, policy: .after(nextUpdate)))
     }
 }
 
@@ -43,327 +52,115 @@ struct BalanceWidgetEntry: TimelineEntry {
     let snapshot: WidgetSnapshot
 }
 
-// MARK: - Two-Color Balance Bar
+/// Merges the snapshot the app wrote with the live Screen Time monitor totals
+/// while preserving both positive and negative manual adjustments and sharing
+/// the same calendar-day freshness rule as the app header.
+enum LiveWidgetSnapshot {
+    static func load(now: Date = Date(), calendar: Calendar = .current) -> WidgetSnapshot {
+        var snapshot = WidgetBridgeStore.loadSnapshot()
+        let todayKey = ScreenTimeMonitorBridge.dayKey(for: now, calendar: calendar)
+        let live = ScreenTimeMonitorBridge.liveTotals(now: now, calendar: calendar)
+        let todayAdjustment = SharedHostConfigBridge.load().adjustmentsByDayKey[todayKey]
 
-struct WidgetBalanceBar: View {
-    let workMinutes: Int
-    let relaxMinutes: Int
+        let merged = WidgetLiveMerge.merge(
+            input: WidgetLiveMergeInput(
+                rawWorkMinutes: snapshot.rawWorkMinutes,
+                rawRelaxMinutes: snapshot.rawRelaxMinutes,
+                manualWorkAdjustmentMinutes: snapshot.manualWorkAdjustmentMinutes,
+                manualRelaxAdjustmentMinutes: snapshot.manualRelaxAdjustmentMinutes,
+                lastUpdatedAt: snapshot.lastUpdatedAt,
+                todayDateLabel: snapshot.todayDateLabel,
+                explicitlyStale: snapshot.isStale,
+                allowsLiveScreenTimeOverlay: snapshot.dataSource == "liveScreenTime"
+            ),
+            liveTotals: live,
+            todayAdjustment: todayAdjustment,
+            now: now,
+            calendar: calendar,
+            rollsOverToNewDay: true
+        )
 
-    var body: some View {
-        GeometryReader { geo in
-            let total = workMinutes + relaxMinutes
-            let width = geo.size.width
-
-            if total == 0 {
-                Capsule().fill(WidgetTheme.cardBorder)
-            } else {
-                let spacing: CGFloat = (workMinutes > 0 && relaxMinutes > 0) ? 2 : 0
-                let available = max(0, width - spacing)
-
-                HStack(spacing: spacing) {
-                    if workMinutes > 0 {
-                        Capsule()
-                            .fill(WidgetTheme.workGreen)
-                            .frame(width: max(4, available * CGFloat(workMinutes) / CGFloat(total)))
-                    }
-                    if relaxMinutes > 0 {
-                        Capsule()
-                            .fill(WidgetTheme.relaxNeutral)
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-            }
+        // Yesterday's chart and goal copy do not describe a new day.
+        if snapshot.dataSource == "liveScreenTime",
+           let previous = snapshot.lastUpdatedAt, !calendar.isDate(previous, inSameDayAs: now) {
+            snapshot.hourlySplits = []
+            snapshot.unclassifiedMinutes = 0
+            snapshot.goalHeadline = nil
+            snapshot.goalDetail = nil
+            snapshot.isOverGoalWarning = false
         }
-        .frame(height: 5)
+
+        snapshot.rawWorkMinutes = merged.rawWorkMinutes
+        snapshot.rawRelaxMinutes = merged.rawRelaxMinutes
+        snapshot.manualWorkAdjustmentMinutes = merged.manualWorkAdjustmentMinutes
+        snapshot.manualRelaxAdjustmentMinutes = merged.manualRelaxAdjustmentMinutes
+        snapshot.workMinutes = merged.workMinutes
+        snapshot.relaxMinutes = merged.relaxMinutes
+        snapshot.ratioFormatted = merged.ratioFormatted
+        snapshot.todayDateLabel = merged.todayDateLabel
+        snapshot.lastUpdatedAt = merged.lastUpdatedAt
+        snapshot.isStale = merged.isStale
+        return snapshot
     }
 }
 
-// MARK: - Small Widget
+extension WidgetSnapshot {
+    var face: WidgetFaceData {
+        WidgetFaceData(
+            ratioText: ratioFormatted,
+            dateLabel: todayDateLabel,
+            workMinutes: workMinutes,
+            relaxMinutes: relaxMinutes,
+            unclassifiedMinutes: unclassifiedMinutes,
+            goalHeadline: goalHeadline,
+            goalDetail: goalDetail,
+            isOverGoalWarning: isOverGoalWarning,
+            isStale: showsStaleBadge,
+            lastUpdatedAt: lastUpdatedAt,
+            scopeLabel: WidgetFaceData.scopeLabel(dataSource: dataSource),
+            hidesValues: privacyMode == .hiddenValues,
+            hourly: hourlySplits.map {
+                WidgetFaceSplit(id: $0.id, label: $0.label, workMinutes: $0.workMinutes, relaxMinutes: $0.relaxMinutes)
+            },
+            sevenDay: sevenDaySplits.map {
+                WidgetFaceSplit(id: $0.id, label: $0.label, workMinutes: $0.workMinutes, relaxMinutes: $0.relaxMinutes)
+            }
+        )
+    }
+}
 
-struct WorkRelaxSmallWidget: Widget {
+// MARK: - Widget Configuration
+
+struct BalanceWidget: Widget {
+    // Keep the original small-widget kind so a widget already on the Home Screen
+    // updates instead of turning into an unavailable placeholder. This kind now
+    // offers all three sizes.
     let kind: String = "WorkRelaxSmallWidget"
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: BalanceTimelineProvider()) { entry in
-            SmallWidgetView(snapshot: entry.snapshot)
-                .containerBackground(WidgetTheme.midnight, for: .widget)
+            BalanceWidgetEntryView(snapshot: entry.snapshot)
+                .containerBackground(BalanceWidgetFaceTheme.background, for: .widget)
+                .widgetURL(URL(string: "workrelax://overview"))
         }
         .configurationDisplayName("Balance")
-        .description("Your daily Work to Relax ratio.")
-        .supportedFamilies([.systemSmall])
+        .description("Your daily Work to Relax ratio. Choose Small, Medium, or Large.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
-struct SmallWidgetView: View {
+struct BalanceWidgetEntryView: View {
+    @Environment(\.widgetFamily) private var family
     let snapshot: WidgetSnapshot
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("DAILY RATIO")
-                    .font(Font.custom("Inter-Bold", size: 9))
-                    .tracking(1.0)
-                    .foregroundStyle(WidgetTheme.textSecondary)
-                Spacer()
-                if snapshot.showsStaleBadge {
-                    Text("STALE")
-                        .font(Font.custom("Inter-Bold", size: 8))
-                        .foregroundStyle(WidgetTheme.relaxNeutral)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(WidgetTheme.raised))
-                }
-            }
-
-            Spacer(minLength: 0)
-
-            Text(snapshot.ratioFormatted)
-                .font(Font.custom("BarlowCondensed-Bold", size: 32))
-                .monospacedDigit()
-                .foregroundStyle(WidgetTheme.textPrimary)
-
-            WidgetBalanceBar(workMinutes: snapshot.workMinutes, relaxMinutes: snapshot.relaxMinutes)
-
-            Spacer(minLength: 0)
-
-            HStack(spacing: 8) {
-                Text("W \(DurationFormatting.shortHoursMinutes(minutes: snapshot.workMinutes))")
-                    .font(Font.custom("Inter-SemiBold", size: 10).monospacedDigit())
-                    .foregroundStyle(WidgetTheme.workGreen)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Spacer()
-                Text("R \(DurationFormatting.shortHoursMinutes(minutes: snapshot.relaxMinutes))")
-                    .font(Font.custom("Inter-SemiBold", size: 10).monospacedDigit())
-                    .foregroundStyle(WidgetTheme.relaxNeutral)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            }
+        switch family {
+        case .systemMedium:
+            BalanceWidgetMediumFace(face: snapshot.face)
+        case .systemLarge:
+            BalanceWidgetLargeFace(face: snapshot.face)
+        default:
+            BalanceWidgetSmallFace(face: snapshot.face)
         }
-        .padding(12)
-        .widgetURL(URL(string: "workrelax://overview"))
-    }
-}
-
-// MARK: - Medium Widget
-
-struct WorkRelaxMediumWidget: Widget {
-    let kind: String = "WorkRelaxMediumWidget"
-
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: BalanceTimelineProvider()) { entry in
-            MediumWidgetView(snapshot: entry.snapshot)
-                .containerBackground(WidgetTheme.midnight, for: .widget)
-        }
-        .configurationDisplayName("Balance (Trends)")
-        .description("Daily ratio with 7-day trend history.")
-        .supportedFamilies([.systemMedium])
-    }
-}
-
-struct MediumWidgetView: View {
-    let snapshot: WidgetSnapshot
-
-    var body: some View {
-        HStack(spacing: 16) {
-            // Left Hero
-            VStack(alignment: .leading, spacing: 6) {
-                Text("DAILY RATIO • \(snapshot.todayDateLabel.uppercased())")
-                    .font(Font.custom("Inter-Bold", size: 9))
-                    .tracking(1.0)
-                    .foregroundStyle(WidgetTheme.textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-
-                Text(snapshot.ratioFormatted)
-                    .font(Font.custom("BarlowCondensed-Bold", size: 34))
-                    .monospacedDigit()
-                    .foregroundStyle(WidgetTheme.textPrimary)
-
-                WidgetBalanceBar(workMinutes: snapshot.workMinutes, relaxMinutes: snapshot.relaxMinutes)
-
-                HStack(spacing: 8) {
-                    Label(DurationFormatting.shortHoursMinutes(minutes: snapshot.workMinutes), systemImage: "briefcase.fill")
-                        .font(Font.custom("Inter-SemiBold", size: 10).monospacedDigit())
-                        .foregroundStyle(WidgetTheme.workGreen)
-                    Label(DurationFormatting.shortHoursMinutes(minutes: snapshot.relaxMinutes), systemImage: "cup.and.saucer.fill")
-                        .font(Font.custom("Inter-SemiBold", size: 10).monospacedDigit())
-                        .foregroundStyle(WidgetTheme.relaxNeutral)
-                }
-
-                if let goal = snapshot.goalDetail {
-                    Text(goal)
-                        .font(Font.custom("Inter-Medium", size: 9))
-                        .foregroundStyle(snapshot.isOverGoalWarning ? WidgetTheme.alertRed : WidgetTheme.textSecondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            // Right Sparkline Bars
-            if !snapshot.sevenDaySplits.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("7-DAY SPLIT")
-                        .font(Font.custom("Inter-Bold", size: 8))
-                        .tracking(0.5)
-                        .foregroundStyle(WidgetTheme.textSecondary)
-
-                    HStack(alignment: .bottom, spacing: 5) {
-                        let maxVal = max(30, snapshot.sevenDaySplits.map { $0.workMinutes + $0.relaxMinutes }.max() ?? 60)
-                        ForEach(snapshot.sevenDaySplits.suffix(7)) { pt in
-                            VStack(spacing: 2) {
-                                GeometryReader { geo in
-                                    let h = max(4, geo.size.height)
-                                    let wH = h * CGFloat(pt.workMinutes) / CGFloat(maxVal)
-                                    let rH = h * CGFloat(pt.relaxMinutes) / CGFloat(maxVal)
-                                    VStack(spacing: 1) {
-                                        Spacer(minLength: 0)
-                                        if pt.relaxMinutes > 0 {
-                                            RoundedRectangle(cornerRadius: 1.5)
-                                                .fill(WidgetTheme.relaxNeutral)
-                                                .frame(height: max(2, rH))
-                                        }
-                                        if pt.workMinutes > 0 {
-                                            RoundedRectangle(cornerRadius: 1.5)
-                                                .fill(WidgetTheme.workGreen)
-                                                .frame(height: max(2, wH))
-                                        }
-                                    }
-                                }
-                                Text(String(pt.label.prefix(2)))
-                                    .font(Font.custom("Inter-SemiBold", size: 7).monospacedDigit())
-                                    .foregroundStyle(WidgetTheme.textSecondary)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-                }
-                .frame(width: 110, height: 68)
-            }
-        }
-        .padding(14)
-        .widgetURL(URL(string: "workrelax://overview"))
-    }
-}
-
-// MARK: - Large Widget
-
-struct WorkRelaxLargeWidget: Widget {
-    let kind: String = "WorkRelaxLargeWidget"
-
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: BalanceTimelineProvider()) { entry in
-            LargeWidgetView(snapshot: entry.snapshot)
-                .containerBackground(WidgetTheme.midnight, for: .widget)
-        }
-        .configurationDisplayName("Balance (Overview)")
-        .description("Comprehensive Work / Relax dashboard.")
-        .supportedFamilies([.systemLarge])
-    }
-}
-
-struct LargeWidgetView: View {
-    let snapshot: WidgetSnapshot
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Header: DAILY RATIO + Sparkle
-            HStack {
-                Text("DAILY RATIO")
-                    .font(Font.custom("Inter-Bold", size: 11))
-                    .tracking(1.2)
-                    .foregroundStyle(WidgetTheme.textSecondary)
-
-                Spacer()
-
-                Text(snapshot.todayDateLabel)
-                    .font(Font.custom("Inter-Medium", size: 11))
-                    .foregroundStyle(WidgetTheme.textSecondary)
-            }
-
-            // Hero Ratio: large Barlow Condensed numerals
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(snapshot.ratioFormatted)
-                    .font(Font.custom("BarlowCondensed-Bold", size: 48))
-                    .monospacedDigit()
-                    .foregroundStyle(WidgetTheme.textPrimary)
-
-                Text("Work to Relax")
-                    .font(Font.custom("Inter-Medium", size: 13))
-                    .foregroundStyle(WidgetTheme.textSecondary)
-
-                Spacer()
-            }
-
-            // Two Color Balance Bar
-            WidgetBalanceBar(workMinutes: snapshot.workMinutes, relaxMinutes: snapshot.relaxMinutes)
-
-            // Durations Row with Icons
-            HStack(spacing: 16) {
-                Label("\(DurationFormatting.shortHoursMinutes(minutes: snapshot.workMinutes)) Work", systemImage: "briefcase.fill")
-                    .font(Font.custom("Inter-SemiBold", size: 13).monospacedDigit())
-                    .foregroundStyle(WidgetTheme.workGreen)
-
-                Spacer()
-
-                Label("\(DurationFormatting.shortHoursMinutes(minutes: snapshot.relaxMinutes)) Relax", systemImage: "cup.and.saucer.fill")
-                    .font(Font.custom("Inter-SemiBold", size: 13).monospacedDigit())
-                    .foregroundStyle(WidgetTheme.relaxNeutral)
-            }
-
-            // Personal Goal Status Card (Uncluttered)
-            if let goalHeadline = snapshot.goalHeadline, let goalDetail = snapshot.goalDetail {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Image(systemName: snapshot.isOverGoalWarning ? "exclamationmark.triangle.fill" : "target")
-                            .font(.caption)
-                            .foregroundStyle(snapshot.isOverGoalWarning ? WidgetTheme.alertRed : WidgetTheme.workGreen)
-
-                        Text(goalHeadline)
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(WidgetTheme.textPrimary)
-
-                        Spacer()
-                    }
-
-                    Text(goalDetail)
-                        .font(.system(size: 11, weight: .regular))
-                        .foregroundStyle(WidgetTheme.textSecondary)
-                        .lineLimit(2)
-                }
-                .padding(12)
-                .background(WidgetTheme.raised)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-
-            Spacer(minLength: 0)
-
-            // Clean Footer
-            HStack {
-                if snapshot.unclassifiedMinutes > 0 {
-                    Label("\(DurationFormatting.shortHoursMinutes(minutes: snapshot.unclassifiedMinutes)) other", systemImage: "square.grid.2x2.fill")
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(WidgetTheme.relaxNeutral)
-                }
-
-                Spacer()
-
-                HStack(spacing: 4) {
-                    Image(systemName: snapshot.showsStaleBadge ? "clock.badge.exclamationmark" : "clock")
-                        .font(.system(size: 9))
-                    Text(updatedLabelText)
-                        .font(.system(size: 10, weight: .regular).monospacedDigit())
-                }
-                .foregroundStyle(WidgetTheme.textSecondary)
-            }
-        }
-        .padding(18)
-        .widgetURL(URL(string: "workrelax://overview"))
-    }
-
-    private var updatedLabelText: String {
-        guard let date = snapshot.lastUpdatedAt else { return "No data yet" }
-        let time = DateFormatter.localizedString(from: date, dateStyle: .none, timeStyle: .short)
-        return snapshot.showsStaleBadge ? "Stale • Updated \(time)" : "Updated \(time)"
     }
 }

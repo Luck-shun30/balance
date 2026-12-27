@@ -94,6 +94,7 @@ public struct AppClassificationSheet: View {
                             Image(systemName: "magnifyingglass")
                                 .foregroundStyle(BrandTheme.textSecondary)
                             TextField("Search selected apps & sites…", text: $searchText)
+                                .font(BrandTheme.captionFont(size: 15))
                                 .textInputAutocapitalization(.never)
                                 .foregroundStyle(BrandTheme.textPrimary)
                             if !searchText.isEmpty {
@@ -154,7 +155,7 @@ public struct AppClassificationSheet: View {
                                         .font(.title2)
                                         .foregroundStyle(BrandTheme.textSecondary)
                                     Text("No matching apps in this filter.")
-                                        .font(.subheadline.weight(.medium))
+                                        .font(BrandTheme.captionFont(size: 15, weight: .medium))
                                         .foregroundStyle(BrandTheme.textPrimary)
                                 }
                                 .padding(.vertical, 40)
@@ -182,7 +183,7 @@ public struct AppClassificationSheet: View {
                             }
                         }
                         .accessibilityLabel(isMultiSelectMode ? "Exit multi-select" : "Select multiple apps")
-                        .font(.subheadline.weight(.semibold))
+                        .font(BrandTheme.captionFont(size: 15, weight: .semibold))
                         .foregroundStyle(BrandTheme.workGreen)
                     }
                 }
@@ -191,7 +192,7 @@ public struct AppClassificationSheet: View {
                     Button("Done") {
                         dismiss()
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .font(BrandTheme.captionFont(size: 15, weight: .semibold))
                     .foregroundStyle(BrandTheme.textPrimary)
                 }
             }
@@ -258,13 +259,13 @@ public struct AppClassificationSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("\(selectedTokenIDs.count) selected")
-                    .font(.caption.weight(.bold))
+                    .font(BrandTheme.captionFont(size: 12, weight: .bold))
                     .foregroundStyle(BrandTheme.textPrimary)
                 Spacer()
                 Button("Select All Shown") {
                     selectedTokenIDs = Set(filteredApps.map(\.stableTokenID))
                 }
-                .font(.caption.weight(.semibold))
+                .font(BrandTheme.captionFont(size: 12, weight: .semibold))
                 .foregroundStyle(BrandTheme.workGreen)
             }
 
@@ -279,7 +280,7 @@ public struct AppClassificationSheet: View {
                             Image(systemName: cls.symbolName)
                                 .font(.caption2)
                             Text(cls.displayName)
-                                .font(.caption2.weight(.bold))
+                                .font(BrandTheme.captionFont(size: 11, weight: .bold))
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -442,11 +443,11 @@ public struct AppClassificationSheet: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Text(title)
-                    .font(.caption2.weight(.semibold))
+                    .font(BrandTheme.captionFont(size: 11, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
-            .foregroundStyle(isSelected ? BrandTheme.midnightFixed : BrandTheme.textPrimary)
+            .foregroundStyle(isSelected ? BalanceDesign.onAction : BrandTheme.textPrimary)
             .padding(.horizontal, 6)
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity)
@@ -471,27 +472,7 @@ enum ClassificationSearch {
 
     /// "com.freebuff.desktop" becomes "Freebuff" so a bundle ID never shows as the title.
     static func friendlyName(_ raw: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "App" }
-        let looksLikeBundleID = trimmed.contains(".") && !trimmed.contains(" ")
-        let looksLikeToken = trimmed.hasPrefix("token.")
-        guard looksLikeBundleID || looksLikeToken else { return trimmed }
-
-        var parts = trimmed
-            .split(separator: ".")
-            .map(String.init)
-            .filter { !$0.isEmpty }
-        let dropped: Set<String> = ["com", "org", "net", "io", "co", "app", "apps", "token", "fc", "web", "cat", "mobile", "desktop", "iphone", "ipad", "mac"]
-        parts = parts.filter { !dropped.contains($0.lowercased()) }
-        guard let best = parts.max(by: { $0.count < $1.count }), best.count > 1 else {
-            return "App"
-        }
-        let spaced = best.replacingOccurrences(of: "_", with: " ")
-            .replacingOccurrences(of: "-", with: " ")
-        return spaced
-            .split(separator: " ")
-            .map { $0.prefix(1).uppercased() + $0.dropFirst() }
-            .joined(separator: " ")
+        AppNameResolver.displayName(raw)
     }
 
     /// Everything a person may type for one app: name, category, and bundle ID parts.
