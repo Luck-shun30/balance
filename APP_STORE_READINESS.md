@@ -67,7 +67,7 @@ Debug and Release configurations.
   Source: https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations
 - [ ] **SKIP — `NSFamilyControlsUsageDescription`.** The earlier version of this list called it a MUST. That was wrong. The key is not in Apple's Information Property List reference, and the Family Controls alert uses fixed system text with no purpose string. An unknown key changes nothing and blocks nothing.
   Source: https://developer.apple.com/documentation/familycontrols/authorizationcenter
-- [ ] **SHOULD — Rename the extension display names.** They read "BalanceWidgets", "Balance Activity Report", "Balance Device Monitor". Use "Balance Widgets" and so on. Users see these in some system screens.
+- [x] **DONE — Extension display names** say Moiety.
 - [ ] **SKIP — `NSSupportsLiveActivities`.** There is no ActivityKit code. Leave the key out.
 
 ### 1.4 Privacy manifest
