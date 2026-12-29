@@ -155,7 +155,7 @@ public struct OnboardingFlowView: View {
         let total = OnboardingPage.allCases.count
         return VStack(spacing: 6) {
             HStack {
-                Text("BALANCE")
+                Text("MOIETY")
                     .font(BrandTheme.telemetryFont(size: 11, weight: .bold))
                     .tracking(1.2)
                     .foregroundStyle(BrandTheme.accentBlue)
@@ -265,13 +265,18 @@ public struct OnboardingFlowView: View {
             }
         }
 
-        // 2. Sync real Screen Time selections and start daily DeviceActivity monitoring
-        store.preferences.activeDataSource = .liveScreenTime
-        screenTimeService.saveSelectionsAndSyncTokens(into: store, now: now)
-        screenTimeService.startDailyMonitoring()
+        // 2. Use live data only with real access; otherwise start with the manual log.
+        // A replay changes nothing the person set up before.
+        if store.permissionState == .authorized {
+            if !isReplay { store.preferences.activeDataSource = .liveScreenTime }
+            screenTimeService.saveSelectionsAndSyncTokens(into: store, now: now)
+            screenTimeService.startDailyMonitoring()
+        } else if !isReplay {
+            store.preferences.activeDataSource = .manualOnly
+        }
 
         // 3. Enter Dashboard (the store plays the success haptic)
-        store.completeOnboarding(withDataSource: .liveScreenTime, now: now)
+        store.completeOnboarding(now: now)
         onDismiss?()
     }
 }

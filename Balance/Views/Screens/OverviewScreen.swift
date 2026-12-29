@@ -126,6 +126,8 @@ public struct OverviewScreen: View {
 
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
+                ScreenTimeAccessNotice(onOpenPermissionsInfo: onOpenPermissionsInfo)
+
                 VStack(spacing: BalanceDesign.spacingM) {
                     OverviewDialCard(
                         totals: DayTotals(
@@ -373,6 +375,15 @@ private extension OverviewScreen {
         .padding(.vertical, 4)
     }
 
+    private var showsLiveScreenTime: Bool {
+        store.permissionState == .authorized && store.preferences.activeDataSource == .liveScreenTime
+    }
+
+    private var localReportTitle: String {
+        if showsLiveScreenTime { return "Live Screen Time Report" }
+        return store.preferences.activeDataSource == .sampleData ? "Sample Report" : "Activity Report"
+    }
+
     // MARK: - Seamless Live Screen Time Report Section (Simulator / Sample / Local Mode)
     private func localScreenTimeReportSection(report: PeriodReportSummary) -> some View {
         let visibleApps = report.appSummaries.filter { item in
@@ -398,10 +409,10 @@ private extension OverviewScreen {
                 .frame(height: 0.5)
 
             HStack(spacing: 8) {
-                Image(systemName: "checkmark.shield.fill")
+                Image(systemName: showsLiveScreenTime ? "checkmark.shield.fill" : "list.bullet.rectangle")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(BrandTheme.workGreen)
-                Text("Live Screen Time Report")
+                    .foregroundStyle(showsLiveScreenTime ? BrandTheme.workGreen : BrandTheme.textSecondary)
+                Text(localReportTitle)
                     .font(BrandTheme.displayFont(size: 16, weight: .bold))
                     .foregroundStyle(BrandTheme.textPrimary)
 

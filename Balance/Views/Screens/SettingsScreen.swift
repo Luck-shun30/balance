@@ -33,7 +33,7 @@ public struct SettingsScreen: View {
                 VStack(spacing: 1) {
                     settingsNavRow(
                         title: "Screen Time Access",
-                        value: store.permissionState == .authorized ? "Allowed" : (store.permissionState == .denied ? "Denied" : "Configure"),
+                        value: store.permissionState.shortLabel,
                         icon: "hourglass",
                         action: { showScreenTimeSheet = true }
                     )
