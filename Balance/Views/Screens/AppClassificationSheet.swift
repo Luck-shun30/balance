@@ -287,6 +287,8 @@ public struct AppClassificationSheet: View {
                                 .font(.caption2)
                             Text(cls.displayName)
                                 .font(BrandTheme.captionFont(size: 11, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.5)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
