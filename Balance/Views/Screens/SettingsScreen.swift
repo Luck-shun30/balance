@@ -70,6 +70,7 @@ public struct SettingsScreen: View {
                         }
                         .padding(.vertical, 14)
                         .padding(.horizontal, 16)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(PressStyle())
                 }

@@ -282,6 +282,8 @@ public struct ManualAdjustmentsSheet: View {
                         .font(BrandTheme.secondaryFont(size: 10, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(BrandTheme.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
 
                     Text(selectedDate.formatted(date: .abbreviated, time: .omitted))
                         .font(BrandTheme.displayFont(size: 14, weight: .bold))

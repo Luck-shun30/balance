@@ -355,11 +355,50 @@ public struct AppClassificationSheet: View {
         )
     }
 
-    private func appRowContent(item: AppClassification, recentMinutes: Int, isSelected: Bool, tagColor: Color) -> some View {
+    @ViewBuilder
+    private func rowBadges(item: AppClassification, recentMinutes: Int, tagColor: Color) -> some View {
         let isWork = item.classification == .work
         let isRelax = item.classification == .relax
 
-        return HStack(spacing: 12) {
+        // Device Badge
+        HStack(spacing: 3) {
+            Image(systemName: item.deviceIcon)
+                .font(.system(size: 8, weight: .semibold))
+            Text(item.deviceBadge.uppercased())
+                .font(BrandTheme.telemetryFont(size: 9, weight: .bold))
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 1.5)
+        .background(Capsule().fill(BrandTheme.raisedSurface))
+        .foregroundStyle(BrandTheme.textSecondary)
+
+        // Color-Coded Classification Badge
+        let tagText: String = {
+            if item.isWebsite {
+                return isWork ? "WORK SITE" : (isRelax ? "RELAX SITE" : "SITE")
+            }
+            if item.stableTokenID.contains(".cat.") {
+                return isWork ? "WORK CATEGORY" : (isRelax ? "RELAX CATEGORY" : "CATEGORY")
+            }
+            return isWork ? "WORK APP" : (isRelax ? "RELAX APP" : "APP")
+        }()
+
+        Text(tagText)
+            .font(BrandTheme.telemetryFont(size: 9, weight: .bold))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
+            .background(Capsule().fill(tagColor.opacity(0.16)))
+            .foregroundStyle(tagColor)
+
+        if recentMinutes > 0 {
+            Text("• 30d: \(DurationFormatting.shortHoursMinutes(minutes: recentMinutes))")
+                .font(BrandTheme.captionFont(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(BrandTheme.textSecondary)
+        }
+    }
+
+    private func appRowContent(item: AppClassification, recentMinutes: Int, isSelected: Bool, tagColor: Color) -> some View {
+        HStack(spacing: 12) {
             if isMultiSelectMode {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
@@ -374,43 +413,12 @@ public struct AppClassificationSheet: View {
                     tintColor: tagColor
                 )
 
-                HStack(spacing: 6) {
-                    // Device Badge
-                    HStack(spacing: 3) {
-                        Image(systemName: item.deviceIcon)
-                            .font(.system(size: 8, weight: .semibold))
-                        Text(item.deviceBadge.uppercased())
-                            .font(BrandTheme.telemetryFont(size: 9, weight: .bold))
-                    }
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(Capsule().fill(BrandTheme.raisedSurface))
-                    .foregroundStyle(BrandTheme.textSecondary)
-
-                    // Color-Coded Classification Badge
-                    let tagText: String = {
-                        if item.isWebsite {
-                            return isWork ? "WORK SITE" : (isRelax ? "RELAX SITE" : "SITE")
-                        }
-                        if item.stableTokenID.contains(".cat.") {
-                            return isWork ? "WORK CATEGORY" : (isRelax ? "RELAX CATEGORY" : "CATEGORY")
-                        }
-                        return isWork ? "WORK APP" : (isRelax ? "RELAX APP" : "APP")
-                    }()
-
-                    Text(tagText)
-                        .font(BrandTheme.telemetryFont(size: 9, weight: .bold))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(tagColor.opacity(0.16)))
-                        .foregroundStyle(tagColor)
-
-                    if recentMinutes > 0 {
-                        Text("• 30d: \(DurationFormatting.shortHoursMinutes(minutes: recentMinutes))")
-                            .font(BrandTheme.captionFont(size: 11, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(BrandTheme.textSecondary)
-                    }
+                // Side by side, or stacked when large text or a small screen leaves no room.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { rowBadges(item: item, recentMinutes: recentMinutes, tagColor: tagColor) }
+                    VStack(alignment: .leading, spacing: 3) { rowBadges(item: item, recentMinutes: recentMinutes, tagColor: tagColor) }
                 }
+                .lineLimit(1)
             }
 
             Spacer()
