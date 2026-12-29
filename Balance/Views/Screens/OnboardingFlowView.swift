@@ -89,7 +89,7 @@ public struct OnboardingFlowView: View {
         case .widget:
             OnboardingWidgetStep(size: $widgetSize)
         case .recap:
-            OnboardingRecapStep(goal: goal, goalSkipped: goalSkipped) {
+            OnboardingRecapStep(goal: goal, goalSkipped: !savesGoal) {
                 isEditingFromRecap = true
                 go(to: $0)
             }
@@ -155,7 +155,7 @@ public struct OnboardingFlowView: View {
         let total = OnboardingPage.allCases.count
         return VStack(spacing: 6) {
             HStack {
-                Text("BALANCE")
+                Text("MOIETY")
                     .font(BrandTheme.telemetryFont(size: 11, weight: .bold))
                     .tracking(1.2)
                     .foregroundStyle(BrandTheme.accentBlue)
@@ -255,23 +255,33 @@ public struct OnboardingFlowView: View {
         go(to: next)
     }
 
+    /// A replay leaves saved goals alone unless the wheels were moved.
+    private var savesGoal: Bool {
+        !goalSkipped && !(isReplay && goal == OnboardingGoalDraft())
+    }
+
     private func finish() {
         let now = Date()
 
         // 1. Save the Work, Relax and Ratio goals, unless the goal screen was skipped
-        if !goalSkipped {
+        if savesGoal {
             for item in goal.goals(now: now) {
                 store.upsertGoal(item, now: now)
             }
         }
 
-        // 2. Sync real Screen Time selections and start daily DeviceActivity monitoring
-        store.preferences.activeDataSource = .liveScreenTime
-        screenTimeService.saveSelectionsAndSyncTokens(into: store, now: now)
-        screenTimeService.startDailyMonitoring()
+        // 2. Use live data only with real access; otherwise start with the manual log.
+        // A replay changes nothing the person set up before.
+        if store.permissionState == .authorized {
+            if !isReplay { store.preferences.activeDataSource = .liveScreenTime }
+            screenTimeService.saveSelectionsAndSyncTokens(into: store, now: now)
+            screenTimeService.startDailyMonitoring()
+        } else if !isReplay {
+            store.preferences.activeDataSource = .manualOnly
+        }
 
         // 3. Enter Dashboard (the store plays the success haptic)
-        store.completeOnboarding(withDataSource: .liveScreenTime, now: now)
+        store.completeOnboarding(now: now)
         onDismiss?()
     }
 }

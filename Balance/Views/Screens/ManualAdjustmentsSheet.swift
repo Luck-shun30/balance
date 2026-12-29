@@ -24,6 +24,13 @@ public struct ManualAdjustmentsSheet: View {
         LocalCalendarDay(date: selectedDate, calendar: store.activeCalendar)
     }
 
+    /// Five-minute steps, plus the exact minutes of the record being edited.
+    private var minuteOptions: [Int] {
+        let edited = store.activeAdjustments.first { $0.id == editingAdjustmentID }
+        let saved = edited.map { abs($0.signedMinutes) % 60 } ?? 0
+        return Set(stride(from: 0, through: 55, by: 5)).union([saved]).sorted()
+    }
+
     private var totalDurationMinutes: Int {
         hours * 60 + minutes
     }
@@ -73,6 +80,8 @@ public struct ManualAdjustmentsSheet: View {
                     .padding(.top, BrandTheme.spacingMD)
                 }
             }
+            // Above this size the wheels and filters no longer fit a small iPhone.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .navigationTitle(editingAdjustmentID == nil ? "Log Session" : "Edit Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -160,7 +169,7 @@ public struct ManualAdjustmentsSheet: View {
                 // Minutes Wheel
                 VStack(spacing: 2) {
                     Picker("Minutes", selection: $minutes) {
-                        ForEach(Array(stride(from: 0, through: 55, by: 5)), id: \.self) { m in
+                        ForEach(minuteOptions, id: \.self) { m in
                             Text(String(format: "%02d m", m))
                                 .font(BrandTheme.roundedMetricFont(size: 22, weight: .semibold))
                                 .foregroundStyle(BrandTheme.textPrimary)
@@ -262,32 +271,28 @@ public struct ManualAdjustmentsSheet: View {
                 HapticManager.selection()
             }
 
-            // Clock-Inspired Session Date & Time Row
-            HStack(spacing: 12) {
-                Image(systemName: "clock.badge.checkmark")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(BrandTheme.accentBlue)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("SESSION DATE")
-                        .font(BrandTheme.secondaryFont(size: 10, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(BrandTheme.textSecondary)
-
-                    Text(selectedDate.formatted(date: .abbreviated, time: .omitted))
-                        .font(BrandTheme.displayFont(size: 14, weight: .bold))
-                        .foregroundStyle(BrandTheme.textPrimary)
+            // Session date. Large text puts the label above the date button, which shows the date.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    sessionDateIcon
+                    VStack(alignment: .leading, spacing: 2) {
+                        sessionDateLabel
+                        Text(selectedDate.formatted(date: .abbreviated, time: .omitted))
+                            .font(BrandTheme.displayFont(size: 14, weight: .bold))
+                            .foregroundStyle(BrandTheme.textPrimary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    sessionDatePicker
                 }
-
-                Spacer()
-
-                DatePicker(
-                    "",
-                    selection: $selectedDate,
-                    displayedComponents: [.date]
-                )
-                .labelsHidden()
-                .tint(BrandTheme.accentBlue)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        sessionDateIcon
+                        sessionDateLabel
+                    }
+                    sessionDatePicker
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(10)
             .background(
@@ -310,6 +315,26 @@ public struct ManualAdjustmentsSheet: View {
                 )
         }
         .telemetryCard(padding: 18, cornerRadius: 24)
+    }
+
+    private var sessionDateIcon: some View {
+        Image(systemName: "clock.badge.checkmark")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(BrandTheme.accentBlue)
+    }
+
+    private var sessionDateLabel: some View {
+        Text("SESSION DATE")
+            .font(BrandTheme.secondaryFont(size: 10, weight: .bold))
+            .tracking(0.8)
+            .foregroundStyle(BrandTheme.textSecondary)
+            .lineLimit(1)
+    }
+
+    private var sessionDatePicker: some View {
+        DatePicker("", selection: $selectedDate, in: ...Date(), displayedComponents: [.date])
+            .labelsHidden()
+            .tint(BrandTheme.accentBlue)
     }
 
     /// Text on work green follows the design rule. Relax red keeps white.
@@ -390,7 +415,7 @@ public struct ManualAdjustmentsSheet: View {
                                 .font(BrandTheme.roundedMetricFont(size: 15, weight: .bold))
                                 .foregroundStyle(BrandTheme.textPrimary)
 
-                            Text(item.reason.isEmpty ? item.classification.displayName : item.reason)
+                            Text("\(item.localDate.startDate(in: store.activeCalendar).formatted(.dateTime.month(.abbreviated).day())) · \(item.reason.isEmpty ? item.classification.displayName : item.reason)")
                                 .font(BrandTheme.captionFont(size: 12, weight: .regular))
                                 .foregroundStyle(BrandTheme.textSecondary)
                                 .lineLimit(1)
@@ -463,7 +488,7 @@ public struct ManualAdjustmentsSheet: View {
         isAddition = item.signedDurationSeconds >= 0
         let absMins = abs(item.signedMinutes)
         hours = absMins / 60
-        minutes = (absMins % 60 / 5) * 5
+        minutes = absMins % 60
         reasonNote = item.reason
         if workCategories.contains(item.reason) || relaxCategories.contains(item.reason) {
             selectedCategory = item.reason

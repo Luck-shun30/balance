@@ -36,6 +36,7 @@ public struct RootContainerView: View {
             }
         }())
         .onOpenURL { url in
+            guard url.scheme == "workrelax" else { return }
             if url.host == "widgets" {
                 activeSheet = .widgets
             } else if url.host == "apps" {

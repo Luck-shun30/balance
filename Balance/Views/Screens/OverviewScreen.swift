@@ -126,13 +126,15 @@ public struct OverviewScreen: View {
 
         return ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
+                ScreenTimeAccessNotice(onOpenPermissionsInfo: onOpenPermissionsInfo)
+
                 VStack(spacing: BalanceDesign.spacingM) {
                     OverviewDialCard(
                         totals: DayTotals(
                             workMinutes: report.totalWorkMinutes,
                             relaxMinutes: report.totalRelaxMinutes
                         ),
-                        deviceCount: Set(report.appSummaries.map(\.deviceBadge)).count,
+                        deviceCount: Set(report.appSummaries.filter { $0.durationSeconds > 0 }.map(\.deviceBadge)).count,
                         haptic: HapticManager.dial
                     )
 
@@ -218,7 +220,7 @@ private extension OverviewScreen {
 
             HStack {
                 telemetrySubMetricCell(
-                    label: "Today",
+                    label: isShowingToday ? "Today" : "Total",
                     value: DurationFormatting.shortHoursMinutes(minutes: totalMins),
                     color: BrandTheme.textPrimary
                 )
@@ -268,10 +270,14 @@ private extension OverviewScreen {
     }
 
     private var activityRhythmSource: some View {
-        Text("All Devices · Hourly")
+        Text(store.preferences.activeDataSource == .liveScreenTime ? "All Devices · Hourly" : "Hourly")
             .font(BrandTheme.captionFont(size: 13, weight: .regular))
             .foregroundStyle(BrandTheme.textSecondary)
             .lineLimit(1)
+    }
+
+    private var isShowingToday: Bool {
+        store.activeCalendar.isDateInToday(store.overviewSelectedDate)
     }
 
     private func activityDescriptionView(report: PeriodReportSummary) -> some View {
@@ -281,13 +287,13 @@ private extension OverviewScreen {
 
         let (headline, subline, color, iconName): (String, String?, Color, String) = {
             if work == 0 && relax == 0 {
-                return ("No Screen Time recorded yet today", nil, BrandTheme.textSecondary, "moon.stars")
+                return (isShowingToday ? "No activity recorded yet today" : "No activity recorded on this day", nil, BrandTheme.textSecondary, "moon.stars")
             } else if work >= relax {
                 let lead = work - relax
                 let leadStr = DurationFormatting.shortHoursMinutes(minutes: lead)
                 let title = (work == relax)
                     ? "Balanced 1 : 1 focus & downtime flow"
-                    : "+\(leadStr) more focus than relax today · \(report.ratioDisplay) balance"
+                    : "+\(leadStr) more focus than relax\(isShowingToday ? " today" : "") · \(report.ratioDisplay) balance"
 
                 let sub: String?
                 if baseline.isBaselineAvailable {
@@ -300,7 +306,7 @@ private extension OverviewScreen {
             } else {
                 let lead = relax - work
                 let leadStr = DurationFormatting.shortHoursMinutes(minutes: lead)
-                let title = "+\(leadStr) more relax than work today · \(report.ratioDisplay) balance"
+                let title = "+\(leadStr) more relax than work\(isShowingToday ? " today" : "") · \(report.ratioDisplay) balance"
 
                 let sub: String?
                 if baseline.isBaselineAvailable {
@@ -373,6 +379,15 @@ private extension OverviewScreen {
         .padding(.vertical, 4)
     }
 
+    private var showsLiveScreenTime: Bool {
+        store.permissionState == .authorized && store.preferences.activeDataSource == .liveScreenTime
+    }
+
+    private var localReportTitle: String {
+        if showsLiveScreenTime { return "Live Screen Time Report" }
+        return store.preferences.activeDataSource == .sampleData ? "Sample Report" : "Activity Report"
+    }
+
     // MARK: - Seamless Live Screen Time Report Section (Simulator / Sample / Local Mode)
     private func localScreenTimeReportSection(report: PeriodReportSummary) -> some View {
         let visibleApps = report.appSummaries.filter { item in
@@ -398,10 +413,10 @@ private extension OverviewScreen {
                 .frame(height: 0.5)
 
             HStack(spacing: 8) {
-                Image(systemName: "checkmark.shield.fill")
+                Image(systemName: showsLiveScreenTime ? "checkmark.shield.fill" : "list.bullet.rectangle")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(BrandTheme.workGreen)
-                Text("Live Screen Time Report")
+                    .foregroundStyle(showsLiveScreenTime ? BrandTheme.workGreen : BrandTheme.textSecondary)
+                Text(localReportTitle)
                     .font(BrandTheme.displayFont(size: 16, weight: .bold))
                     .foregroundStyle(BrandTheme.textPrimary)
 

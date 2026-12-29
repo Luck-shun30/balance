@@ -143,7 +143,7 @@ struct BalanceWidget: Widget {
                 .containerBackground(BalanceWidgetFaceTheme.background, for: .widget)
                 .widgetURL(URL(string: "workrelax://overview"))
         }
-        .configurationDisplayName("Balance")
+        .configurationDisplayName("Moiety")
         .description("Your daily Work to Relax ratio. Choose Small, Medium, or Large.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }

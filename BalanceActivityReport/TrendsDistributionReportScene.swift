@@ -71,7 +71,8 @@ struct TrendsDistributionReportView: View {
     @State private var customEndDate: Date? = nil
     @State private var selectedRoleTab: ReportItemRole = .relax
     @State private var roleOverrides: [String: ReportItemRole] = [:]
-    @State private var splitOverrides: [String: Double] = [:]
+    /// An entry holding nil means the split was cleared here, even if the app saved one.
+    @State private var splitOverrides: [String: Double?] = [:]
     @State private var editingRow: ReportActivityRow? = nil
     @State private var scrubbedDayIndex: Int? = nil
 
@@ -123,7 +124,8 @@ struct TrendsDistributionReportView: View {
     }
 
     private func workSplitPercent(for row: ReportActivityRow) -> Double? {
-        splitOverrides[row.stableKey] ?? row.workSplitPercent
+        if let choice = splitOverrides[row.stableKey] { return choice }
+        return row.workSplitPercent
     }
 
     private func windowDurationSeconds(for row: ReportActivityRow) -> TimeInterval {
@@ -331,6 +333,9 @@ struct TrendsDistributionReportView: View {
                 splitPercent: workSplitPercent(for: row),
                 onSelectRole: { chosen in
                     roleOverrides[row.stableKey] = chosen
+                    // The newest choice wins over an earlier split.
+                    splitOverrides.updateValue(nil, forKey: row.stableKey)
+                    SharedHostConfigBridge.setAppWorkSplit(stableKey: row.stableKey, workPercent: nil)
                     ReportActivityAggregator.saveRoleOverride(
                         payload: row.payload,
                         stableKey: row.stableKey,
@@ -338,11 +343,7 @@ struct TrendsDistributionReportView: View {
                     )
                 },
                 onSplitChange: { percent in
-                    if let percent {
-                        splitOverrides[row.stableKey] = percent
-                    } else {
-                        splitOverrides.removeValue(forKey: row.stableKey)
-                    }
+                    splitOverrides.updateValue(percent, forKey: row.stableKey)
                     SharedHostConfigBridge.setAppWorkSplit(
                         stableKey: row.stableKey,
                         workPercent: percent

@@ -687,7 +687,7 @@
 				DEVELOPMENT_TEAM = V6F94M3SXU;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Balance;
+				INFOPLIST_KEY_CFBundleDisplayName = Moiety;
 				INFOPLIST_KEY_CFBundleURLTypes = "{\n    CFBundleURLName = \"balance.workrelaxratio\";\n    CFBundleURLSchemes =     (\n        workrelax\n    );\n}";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -723,7 +723,7 @@
 				DEVELOPMENT_TEAM = V6F94M3SXU;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = Balance;
+				INFOPLIST_KEY_CFBundleDisplayName = Moiety;
 				INFOPLIST_KEY_CFBundleURLTypes = "{\n    CFBundleURLName = \"balance.workrelaxratio\";\n    CFBundleURLSchemes =     (\n        workrelax\n    );\n}";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

@@ -36,28 +36,25 @@ struct BalanceApp: App {
                     // Defer initial sync work by one run-loop turn so first-launch onboarding renders at 120Hz immediately.
                     Task { @MainActor in
                         await Task.yield()
+                        store.syncWithDeviceClock()
                         store.applySharedWorkSplits()
+                        screenTimeService.syncCurrentStatus(into: store)
+                        screenTimeService.startObservingSystemStatus(into: store)
                         if !args.contains("--simulate-multidevice") {
-                            screenTimeService.syncCurrentStatus(into: store)
                             if screenTimeService.totalSelectedSystemTokensCount > 0 {
                                 screenTimeService.saveSelectionsAndSyncTokens(into: store)
                             }
                             screenTimeService.syncMonitorEvents(into: store)
                         }
                         store.syncWidgetSnapshot()
-
-                        if store.preferences.hasCompletedOnboarding &&
-                            store.permissionState == .notDetermined &&
-                            !args.contains("--authorize-screen-time") {
-                            await screenTimeService.requestIndividualAuthorization(store: store)
-                        }
                     }
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
+                        store.syncWithDeviceClock()
                         store.applySharedWorkSplits()
+                        screenTimeService.syncCurrentStatus(into: store)
                         if !ProcessInfo.processInfo.arguments.contains("--simulate-multidevice") {
-                            screenTimeService.syncCurrentStatus(into: store)
                             screenTimeService.syncMonitorEvents(into: store)
                         }
                         store.syncWidgetSnapshot()

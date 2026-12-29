@@ -167,6 +167,8 @@ public struct AppClassificationSheet: View {
                     }
                 }
             }
+            // Above this size the wheels and filters no longer fit a small iPhone.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .navigationTitle("App Classes")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $editingApp) { item in
@@ -273,6 +275,10 @@ public struct AppClassificationSheet: View {
                 ForEach(AppCategoryClass.allCases) { cls in
                     Button {
                         store.setBulkClassification(for: selectedTokenIDs, to: cls)
+                        // Same as a single change: the live report must follow it too.
+                        for tokenID in selectedTokenIDs {
+                            MultiDeviceReportBridge.saveRoleOverrideFromHostApp(stableKey: tokenID, roleRawValue: cls.displayName)
+                        }
                         selectedTokenIDs.removeAll()
                         isMultiSelectMode = false
                     } label: {
@@ -281,6 +287,8 @@ public struct AppClassificationSheet: View {
                                 .font(.caption2)
                             Text(cls.displayName)
                                 .font(BrandTheme.captionFont(size: 11, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.5)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -315,7 +323,19 @@ public struct AppClassificationSheet: View {
         let content = appRowContent(item: item, recentMinutes: recentMinutes, isSelected: isSelected, tagColor: tagColor)
 
         if isMultiSelectMode {
-            return AnyView(content)
+            return AnyView(
+                Button {
+                    if isSelected {
+                        selectedTokenIDs.remove(item.stableTokenID)
+                    } else {
+                        selectedTokenIDs.insert(item.stableTokenID)
+                    }
+                } label: {
+                    content
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            )
         }
 
         return AnyView(
@@ -337,24 +357,54 @@ public struct AppClassificationSheet: View {
         )
     }
 
-    private func appRowContent(item: AppClassification, recentMinutes: Int, isSelected: Bool, tagColor: Color) -> some View {
+    @ViewBuilder
+    private func rowBadges(item: AppClassification, recentMinutes: Int, tagColor: Color) -> some View {
         let isWork = item.classification == .work
         let isRelax = item.classification == .relax
 
-        return HStack(spacing: 12) {
+        // Device Badge
+        HStack(spacing: 3) {
+            Image(systemName: item.deviceIcon)
+                .font(.system(size: 8, weight: .semibold))
+            Text(item.deviceBadge.uppercased())
+                .font(BrandTheme.telemetryFont(size: 9, weight: .bold))
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 1.5)
+        .background(Capsule().fill(BrandTheme.raisedSurface))
+        .foregroundStyle(BrandTheme.textSecondary)
+
+        // Color-Coded Classification Badge
+        let tagText: String = {
+            if item.isWebsite {
+                return isWork ? "WORK SITE" : (isRelax ? "RELAX SITE" : "SITE")
+            }
+            if item.stableTokenID.contains(".cat.") {
+                return isWork ? "WORK CATEGORY" : (isRelax ? "RELAX CATEGORY" : "CATEGORY")
+            }
+            return isWork ? "WORK APP" : (isRelax ? "RELAX APP" : "APP")
+        }()
+
+        Text(tagText)
+            .font(BrandTheme.telemetryFont(size: 9, weight: .bold))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
+            .background(Capsule().fill(tagColor.opacity(0.16)))
+            .foregroundStyle(tagColor)
+
+        if recentMinutes > 0 {
+            Text("• 30d: \(DurationFormatting.shortHoursMinutes(minutes: recentMinutes))")
+                .font(BrandTheme.captionFont(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(BrandTheme.textSecondary)
+        }
+    }
+
+    private func appRowContent(item: AppClassification, recentMinutes: Int, isSelected: Bool, tagColor: Color) -> some View {
+        HStack(spacing: 12) {
             if isMultiSelectMode {
-                Button {
-                    if isSelected {
-                        selectedTokenIDs.remove(item.stableTokenID)
-                    } else {
-                        selectedTokenIDs.insert(item.stableTokenID)
-                    }
-                } label: {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(isSelected ? BrandTheme.workGreen : BrandTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? BrandTheme.workGreen : BrandTheme.textSecondary)
             }
 
             VStack(alignment: .leading, spacing: 5) {
@@ -365,43 +415,12 @@ public struct AppClassificationSheet: View {
                     tintColor: tagColor
                 )
 
-                HStack(spacing: 6) {
-                    // Device Badge
-                    HStack(spacing: 3) {
-                        Image(systemName: item.deviceIcon)
-                            .font(.system(size: 8, weight: .semibold))
-                        Text(item.deviceBadge.uppercased())
-                            .font(BrandTheme.telemetryFont(size: 9, weight: .bold))
-                    }
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(Capsule().fill(BrandTheme.raisedSurface))
-                    .foregroundStyle(BrandTheme.textSecondary)
-
-                    // Color-Coded Classification Badge
-                    let tagText: String = {
-                        if item.isWebsite {
-                            return isWork ? "WORK SITE" : (isRelax ? "RELAX SITE" : "SITE")
-                        }
-                        if item.stableTokenID.contains(".cat.") {
-                            return isWork ? "WORK CATEGORY" : (isRelax ? "RELAX CATEGORY" : "CATEGORY")
-                        }
-                        return isWork ? "WORK APP" : (isRelax ? "RELAX APP" : "APP")
-                    }()
-
-                    Text(tagText)
-                        .font(BrandTheme.telemetryFont(size: 9, weight: .bold))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(tagColor.opacity(0.16)))
-                        .foregroundStyle(tagColor)
-
-                    if recentMinutes > 0 {
-                        Text("• 30d: \(DurationFormatting.shortHoursMinutes(minutes: recentMinutes))")
-                            .font(BrandTheme.captionFont(size: 11, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(BrandTheme.textSecondary)
-                    }
+                // Side by side, or stacked when large text or a small screen leaves no room.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { rowBadges(item: item, recentMinutes: recentMinutes, tagColor: tagColor) }
+                    VStack(alignment: .leading, spacing: 3) { rowBadges(item: item, recentMinutes: recentMinutes, tagColor: tagColor) }
                 }
+                .lineLimit(1)
             }
 
             Spacer()
@@ -431,8 +450,9 @@ public struct AppClassificationSheet: View {
             .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
         }
         .telemetryCard(padding: 12, cornerRadius: 14)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.displayName), classified as \(item.classification.displayName). Double tap to change class or split time.")
+        .accessibilityLabel("\(item.displayName), classified as \(item.classification.displayName).\(isMultiSelectMode ? "" : " Double tap to change class or split time.")")
     }
 
     private func filterChip(

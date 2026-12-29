@@ -12,7 +12,10 @@ struct OnboardingGoalStep: View {
                     .foregroundStyle(BrandTheme.accentBlue)
                     .contentTransition(.numericText())
                 OnboardingBalanceBar(work: goal.totalWorkMinutes, relax: goal.chosenRelaxMinutes)
-                Text(String(format: "On target from %.1f to %.1f", goal.ratioRange.min, goal.ratioRange.max))
+                Text(goal.ratio == nil
+                     ? "No ratio without relax time. Your relax limit is saved as 15 minutes."
+                     : String(format: "On target from %.1f to %.1f", goal.ratioRange.min, goal.ratioRange.max))
+                    .multilineTextAlignment(.center)
                     .font(BrandTheme.telemetryFont(size: 12, weight: .bold))
                     .foregroundStyle(BrandTheme.textSecondary)
                     .contentTransition(.numericText())
@@ -86,7 +89,7 @@ struct OnboardingWidgetStep: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 OnboardingRow(icon: "1.circle.fill", title: "Hold your Home Screen", detail: "Until the icons jiggle.")
-                OnboardingRow(icon: "2.circle.fill", title: "Edit → Add Widget", detail: "Search for Balance.")
+                OnboardingRow(icon: "2.circle.fill", title: "Edit → Add Widget", detail: "Search for Moiety.")
                 OnboardingRow(icon: "3.circle.fill", title: "Pick a size", detail: "Then tap Add Widget.")
             }
             .padding(16)

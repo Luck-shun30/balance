@@ -3,6 +3,14 @@ import SwiftUI
 import UIKit
 #endif
 
+/// Public pages. The privacy policy must also be entered in App Store Connect.
+enum MoietyLinks {
+    static let privacy = URL(string: "https://moiety-site.vercel.app/privacy")!
+    static let support = URL(string: "https://moiety-site.vercel.app/support")!
+    /// Apple's standard licence, which covers every app that has no terms of its own.
+    static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+}
+
 public struct SettingsScreen: View {
     @EnvironmentObject private var store: AppDataStore
     @EnvironmentObject private var screenTimeService: ScreenTimeAuthorizationService
@@ -33,7 +41,7 @@ public struct SettingsScreen: View {
                 VStack(spacing: 1) {
                     settingsNavRow(
                         title: "Screen Time Access",
-                        value: store.permissionState == .authorized ? "Allowed" : (store.permissionState == .denied ? "Denied" : "Configure"),
+                        value: store.permissionState.shortLabel,
                         icon: "hourglass",
                         action: { showScreenTimeSheet = true }
                     )
@@ -62,6 +70,7 @@ public struct SettingsScreen: View {
                         }
                         .padding(.vertical, 14)
                         .padding(.horizontal, 16)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(PressStyle())
                 }
@@ -163,7 +172,17 @@ public struct SettingsScreen: View {
                 }
                 .telemetryCard(padding: 16, cornerRadius: 18)
 
-                // 4. Data Reset
+                // 4. Privacy & Support
+                VStack(spacing: 1) {
+                    settingsLinkRow(title: "Privacy Policy", icon: "hand.raised.fill", url: MoietyLinks.privacy)
+                    Divider().overlay(BrandTheme.divider)
+                    settingsLinkRow(title: "Terms of Use", icon: "doc.text.fill", url: MoietyLinks.terms)
+                    Divider().overlay(BrandTheme.divider)
+                    settingsLinkRow(title: "Support", icon: "questionmark.circle.fill", url: MoietyLinks.support)
+                }
+                .telemetryCard(padding: 0, cornerRadius: 18)
+
+                // 5. Data Reset
                 Button(role: .destructive) {
                     HapticManager.mediumImpact()
                     showDeleteAllConfirmation = true
@@ -191,9 +210,12 @@ public struct SettingsScreen: View {
         .alert("Reset All Data?", isPresented: $showDeleteAllConfirmation) {
             Button("Reset", role: .destructive) {
                 HapticManager.success()
+                screenTimeService.clearSelections()
                 store.deleteAllLocalData()
             }
             Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes your logged time, goals, app classes and chosen Screen Time apps from Moiety. It does not change Screen Time in iOS. You cannot undo this.")
         }
         .sheet(isPresented: $showWidgetPreviewSheet) {
             WidgetPreviewSheet()
@@ -209,6 +231,32 @@ public struct SettingsScreen: View {
                 .environmentObject(store)
                 .environmentObject(screenTimeService)
         }
+    }
+
+    /// Opens a page on the Moiety website in the browser.
+    private func settingsLinkRow(title: String, icon: String, url: URL) -> some View {
+        Link(destination: url) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(BrandTheme.textSecondary)
+                    .frame(width: 28)
+
+                Text(title)
+                    .font(BrandTheme.displayFont(size: 15, weight: .semibold))
+                    .foregroundStyle(BrandTheme.textPrimary)
+
+                Spacer()
+
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(BrandTheme.textSecondary)
+            }
+            .padding(.vertical, 14)
+            .padding(.horizontal, 16)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
     }
 
     private func settingsNavRow(title: String, value: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -238,6 +286,8 @@ public struct SettingsScreen: View {
             }
             .padding(.vertical, 14)
             .padding(.horizontal, 16)
+            // The empty middle of the row must react too.
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
     }

@@ -108,10 +108,21 @@ public struct TrendsAnalyticsScreen: View {
         }
     }
 
+    /// Logged sessions have a day but no time, so an hourly chart cannot place them.
+    private func rhythmSubtitle(for report: PeriodReportSummary) -> String {
+        let hasLoggedTime = report.manualWorkAdjustmentSeconds != 0 || report.manualRelaxAdjustmentSeconds != 0
+        if report.granularity == .hourly && hasLoggedTime {
+            return "Hourly buckets. Logged sessions have no hour, so they are not shown here."
+        }
+        return "\(report.granularity.displayName) breakdown"
+    }
+
     // MARK: - Simulator / Sample / Manual Unified Trends Body
     private func localTrendsScrollBody(report: PeriodReportSummary) -> some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: BrandTheme.spacingLG) {
+                ScreenTimeAccessNotice(onOpenPermissionsInfo: onOpenPermissionsInfo)
+
                 rangeSelectorPill
 
                 if store.selectedTrendsRange == .custom {
@@ -122,7 +133,7 @@ public struct TrendsAnalyticsScreen: View {
 
                 InteractiveSplitChart(
                     title: "Rhythm",
-                    subtitle: "\(report.granularity.displayName) breakdown",
+                    subtitle: rhythmSubtitle(for: report),
                     points: report.seriesPoints,
                     style: Binding(
                         get: { store.preferences.preferredChartStyle },
