@@ -86,7 +86,7 @@ struct OnboardingWidgetStep: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 OnboardingRow(icon: "1.circle.fill", title: "Hold your Home Screen", detail: "Until the icons jiggle.")
-                OnboardingRow(icon: "2.circle.fill", title: "Edit → Add Widget", detail: "Search for Balance.")
+                OnboardingRow(icon: "2.circle.fill", title: "Edit → Add Widget", detail: "Search for Moiety.")
                 OnboardingRow(icon: "3.circle.fill", title: "Pick a size", detail: "Then tap Add Widget.")
             }
             .padding(16)

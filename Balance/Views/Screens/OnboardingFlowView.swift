@@ -89,7 +89,7 @@ public struct OnboardingFlowView: View {
         case .widget:
             OnboardingWidgetStep(size: $widgetSize)
         case .recap:
-            OnboardingRecapStep(goal: goal, goalSkipped: goalSkipped) {
+            OnboardingRecapStep(goal: goal, goalSkipped: !savesGoal) {
                 isEditingFromRecap = true
                 go(to: $0)
             }
@@ -255,11 +255,16 @@ public struct OnboardingFlowView: View {
         go(to: next)
     }
 
+    /// A replay leaves saved goals alone unless the wheels were moved.
+    private var savesGoal: Bool {
+        !goalSkipped && !(isReplay && goal == OnboardingGoalDraft())
+    }
+
     private func finish() {
         let now = Date()
 
         // 1. Save the Work, Relax and Ratio goals, unless the goal screen was skipped
-        if !goalSkipped {
+        if savesGoal {
             for item in goal.goals(now: now) {
                 store.upsertGoal(item, now: now)
             }

@@ -1,5 +1,8 @@
 # Balance — App Store launch and retention checklist
 
+Updated on 29 December 2026 after the release walkthrough. The app is now called Moiety in
+everything a person sees; the project, targets and bundle IDs keep the name Balance.
+
 Planning document, plus the two submission blockers that are now fixed in code.
 On 14 December 2026 the privacy manifest was added to all four targets, and two
 Info.plist keys were added to the app target.
@@ -85,11 +88,11 @@ Debug and Release configurations.
 
 ### 1.6 Legal pages (minimum set)
 
-- [ ] **MUST — Privacy policy at a public URL.** Required for every app, including one that collects nothing. Enter it in App Store Connect → App Privacy.
+- [x] **DONE — Privacy policy at a public URL:** https://moiety-site.vercel.app/privacy. Still to do: enter it in App Store Connect → App Privacy.
   Source: https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy
-- [ ] **MUST — The same policy linked inside the app,** "in an easily accessible manner". Settings is the natural place. You have no such row today.
+- [x] **DONE — The same policy linked inside the app.** Settings has Privacy Policy, Terms of Use and Support rows (`MoietyLinks`).
   Source: https://developer.apple.com/app-store/review/guidelines/ (5.1.1(i))
-- [ ] **MUST — Support URL.** A page with a real, monitored contact method. Email is enough. A FAQ with no contact route does not meet the rule.
+- [x] **DONE — Support URL:** https://moiety-site.vercel.app/support, with an email address that must stay monitored.
   Source: https://developer.apple.com/app-store/review/guidelines/ (1.5)
 - [ ] **MUST — Policy content, at minimum:**
   - what is read: per-app Screen Time minutes and pickups, by hour and day, for the apps the person selects;
@@ -104,7 +107,7 @@ Debug and Release configurations.
 - [ ] **SHOULD — No custom EULA needed.** Apple's standard Licensed Application EULA applies automatically. You only need your own terms if you want different terms.
   Source: https://developer.apple.com/help/app-store-connect/manage-app-information/provide-a-custom-license-agreement
 - [ ] **SHOULD — One static page is acceptable** for both URLs, with clear sections. Apple requires working public pages, not a named host. GitHub Pages or any static host is fine.
-- [ ] **SHOULD — Add a Terms section or page** even though Apple does not require it. It costs one page and answers user questions.
+- [x] **DONE — Terms link.** Settings opens Apple's standard licence. Add your own page only if you want different terms.
 
 ### 1.7 Age rating
 
@@ -127,14 +130,14 @@ Debug and Release configurations.
 - [ ] **MUST — Screenshots at the required sizes:** iPhone with Dynamic Island (6.9-inch) at minimum, and iPad 13-inch because `TARGETED_DEVICE_FAMILY = 1,2`. PNG or JPEG, no alpha channel, at least one image, up to 10.
   Source: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications
 - [ ] **MUST — Screenshot hygiene.** Take them in sample mode, or reset local data first. Never show your own apps, device name or real Screen Time. A reviewer treats that as a privacy leak.
-- [ ] **MUST — App icon 1024×1024.** No transparency, no rounded corners baked in. Apple applies the mask.
+- [x] **DONE — App icon 1024×1024.** Halves, with default, dark and tinted versions.
 - [ ] **MUST — Write the description, subtitle (30 characters), keywords (100 characters, comma-separated, no spaces) and category.** Primary: Productivity. Do not claim medical or mental-health benefits.
 - [ ] **SHOULD — Make screenshots 1 to 3 the story.** Those three appear in search results. Use: (1) the ratio for a real-looking day, (2) the widget on a Home Screen, (3) the weekly view. No accolades, no "download now" text.
   Source: https://developer.apple.com/app-store/asset-best-practices
 
 ### 1.10 Reviewer notes and the demo path
 
-- [ ] **MUST — Let a reviewer use the app with no Screen Time data, from inside the UI.** Today the only bypasses are launch arguments (`--skip-onboarding`, `--sample-mode`). Reviewers will not pass them. Add a visible "Explore with sample data" button on the first screen.
+- [ ] **MUST — Let a reviewer use the app with no Screen Time data, from inside the UI.** Sample data can be chosen today in Settings → Screen Time Access, but not on first launch. Say so in the review notes, or add a visible "Explore with sample data" button to the first screen.
 - [ ] **MUST — Paste this in the review notes:** "Balance works without Screen Time access. On first launch, choose the sample data to review every screen. The app reads Screen Time only to show the person their own work-to-relax ratio. Nothing leaves the device. It does not block apps, set limits, or monitor another person."
 - [ ] **SHOULD — Say that the ratio needs a full day of data.** Explain the partial-day label so the reviewer does not read "—" as a broken screen.
 
@@ -142,8 +145,7 @@ Debug and Release configurations.
 
 These are specific to the current code. Read them before the first submission.
 
-- [ ] **MUST FIX — The fake system alert.** `OnboardingFlowView` shows a custom alert titled "“Balance” Would Like to Access Screen Time" with Allow / Don't Allow, before the real `FamilyControls` prompt. That copies Apple's permission dialog. Reviewers treat a simulated system prompt as deceptive design, and it also confuses users about which request is real.
-  Fix: replace the alert with an in-app explainer screen and a normal button ("Allow Screen Time access") that calls `requestAuthorization` directly.
+- [x] **DONE — The fake system alert is gone.** The onboarding page now explains access and its button calls `requestAuthorization` directly.
 - [ ] **DECISION — Red for "relax" is on purpose.** You chose red as the relax colour, so this list does not ask you to change it. It appears in onboarding step 2 for a relax-heavy ratio, in the step 5 relax picker, and in the App Classes relax pill (`alertRed`). Keep the meanings apart: if red also means "error" and "over goal", the user cannot tell which one they see. The evidence in Part 3.5 stays on record as a risk to watch, not a defect to fix.
 - [ ] **SHOULD FIX — "Productive" framing.** "Be more productive" and "work dominant" imply a moral judgement of leisure. That conflicts with the promise to avoid shaming, and it is the reason many users quit trackers.
 - [ ] **SHOULD FIX — Seven onboarding steps.** Utilities complete onboarding about 90% of the time, but seven steps with a hold gesture and two full pickers is long. Cut to three steps to the first real screen (see Part 3.3).

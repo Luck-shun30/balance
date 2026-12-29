@@ -36,6 +36,7 @@ struct BalanceApp: App {
                     // Defer initial sync work by one run-loop turn so first-launch onboarding renders at 120Hz immediately.
                     Task { @MainActor in
                         await Task.yield()
+                        store.syncWithDeviceClock()
                         store.applySharedWorkSplits()
                         screenTimeService.syncCurrentStatus(into: store)
                         screenTimeService.startObservingSystemStatus(into: store)
@@ -50,6 +51,7 @@ struct BalanceApp: App {
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
+                        store.syncWithDeviceClock()
                         store.applySharedWorkSplits()
                         screenTimeService.syncCurrentStatus(into: store)
                         if !ProcessInfo.processInfo.arguments.contains("--simulate-multidevice") {

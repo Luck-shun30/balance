@@ -28,7 +28,7 @@ public enum GoalReminderScheduler {
         }
 
         let content = UNMutableNotificationContent()
-        content.title = "Balance Check-In"
+        content.title = "Moiety Check-In"
         content.body = "\(goal.type.title): \(goal.targetFormattedSummary)."
         content.sound = .default
 
@@ -443,6 +443,24 @@ public enum WidgetBridgeStore {
         return UsageAggregationEngine.makeCalendar(timeZone: tz, firstWeekday: preferences.weekStartWeekday)
     }
 
+    private var lastSeenToday: LocalCalendarDay?
+
+    /// Call when the app comes to the front. Days follow the device's time zone, as they do
+    /// in the widget and in Screen Time, and an Overview left on "today" moves to the new day.
+    public func syncWithDeviceClock(now: Date = Date(), timeZone: TimeZone = .autoupdatingCurrent) {
+        let wasOnToday = lastSeenToday.map {
+            $0 == LocalCalendarDay(date: overviewSelectedDate, calendar: activeCalendar)
+        } ?? true
+        if preferences.timeZoneIdentifier != timeZone.identifier {
+            preferences.timeZoneIdentifier = timeZone.identifier
+        }
+        let today = LocalCalendarDay(date: now, calendar: activeCalendar)
+        if wasOnToday, today != LocalCalendarDay(date: overviewSelectedDate, calendar: activeCalendar) {
+            overviewSelectedDate = now
+        }
+        lastSeenToday = today
+    }
+
     public var classificationMap: [String: AppClassification] {
         Dictionary(uniqueKeysWithValues: classifications.map { ($0.stableTokenID, $0) })
     }
@@ -613,6 +631,8 @@ public enum WidgetBridgeStore {
     ) {
         if let index = classifications.firstIndex(where: { $0.stableTokenID == tokenID }) {
             classifications[index].classification = newClass
+            // The newest choice wins, so an earlier Split Time no longer applies.
+            classifications[index].workSplitPercent = nil
             classifications[index].editedAt = now
         }
         triggerHaptic(.selection)
@@ -628,6 +648,7 @@ public enum WidgetBridgeStore {
         for index in classifications.indices {
             if tokenIDs.contains(classifications[index].stableTokenID) {
                 classifications[index].classification = newClass
+                classifications[index].workSplitPercent = nil
                 classifications[index].editedAt = now
             }
         }
@@ -722,6 +743,9 @@ public enum WidgetBridgeStore {
             if let idx = classifications.firstIndex(where: { $0.stableTokenID == item.stableTokenID }) {
                 let existingName = classifications[idx].displayName
                 let isGenericDefault = existingName.hasPrefix("Work ") || existingName.hasPrefix("Relax ") || existingName.hasPrefix("Excluded ") || existingName.hasPrefix("Selected ")
+                if classifications[idx].classification != item.classification {
+                    classifications[idx].workSplitPercent = nil
+                }
                 classifications[idx].classification = item.classification
                 if isGenericDefault {
                     classifications[idx].displayName = item.displayName
@@ -876,18 +900,13 @@ public enum WidgetBridgeStore {
             guard totalCombined > 0, let dayStart = formatter.date(from: dayKey) else { continue }
             let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
 
-            let existingMultiSeconds = personalBuckets
-                .filter {
-                    ($0.appTokenID == "token.multidevice.work" ||
-                     $0.appTokenID == "token.multidevice.relax" ||
-                     $0.appTokenID == "token.multidevice.other") &&
-                    $0.intervalStart >= dayStart &&
-                    $0.intervalEnd <= dayEnd
-                }
-                .map(\.sourceDurationSeconds)
-                .reduce(0, +)
+            let existingMultiSeconds = ["token.multidevice.work", "token.multidevice.relax"].map { tokenID in
+                personalBuckets
+                    .filter { $0.appTokenID == tokenID && $0.intervalStart >= dayStart && $0.intervalEnd <= dayEnd }
+                    .reduce(0) { $0 + $1.sourceDurationSeconds }
+            }
 
-            guard existingMultiSeconds != (snapshot.totalWorkSeconds + snapshot.totalRelaxSeconds) else {
+            guard existingMultiSeconds != [snapshot.totalWorkSeconds, snapshot.totalRelaxSeconds] else {
                 continue
             }
 
@@ -901,12 +920,18 @@ public enum WidgetBridgeStore {
             func emitHourlyBuckets(hourlySeconds: [Int], fallbackTotal: Int, tokenID: String) {
                 let sumHourly = hourlySeconds.reduce(0, +)
                 if sumHourly > 0 {
-                    for h in 0..<min(24, hourlySeconds.count) {
-                        // Two devices can share one hour, so keep the real seconds.
-                        let secs = max(0, hourlySeconds[h])
+                    let hourCount = min(24, hourlySeconds.count)
+                    var carried = 0
+                    for h in 0..<hourCount {
+                        // Two devices can share one hour. An hour holds 60 minutes, so the rest
+                        // moves to the next one, on top of that hour's own time. The last hour
+                        // keeps whatever is left.
+                        let available = max(0, hourlySeconds[h]) + carried
+                        let secs = h == hourCount - 1 ? available : min(3_600, available)
+                        carried = available - secs
                         guard secs > 0 else { continue }
                         let hStart = cal.date(byAdding: .hour, value: h, to: dayStart) ?? dayStart
-                        let hEnd = min(dayEnd, hStart.addingTimeInterval(TimeInterval(secs)))
+                        let hEnd = min(dayEnd, hStart.addingTimeInterval(TimeInterval(min(3_600, secs))))
                         personalBuckets.append(UsageBucket(
                             intervalStart: hStart,
                             intervalEnd: hEnd,
@@ -1404,7 +1429,8 @@ public enum WidgetBridgeStore {
         case "settings":
             selectedTab = .settings
         case "onboarding":
-            restartOnboarding()
+            // A link from outside must not restart setup. Settings has a button for that.
+            break
         default:
             selectedTab = .overview
         }
@@ -1469,17 +1495,25 @@ public enum WidgetBridgeStore {
         }
     }
 
-    public func deleteAllLocalData(now: Date = Date()) {
+    /// Clears this app's data. `ScreenTimeAuthorizationService.clearSelections()` clears
+    /// the Screen Time app selections and stops counting them.
+    public func deleteAllLocalData(
+        now: Date = Date(),
+        containerURL: URL? = ScreenTimeMonitorBridge.defaultContainerDirectoryURL
+    ) {
         if let storageFileURL {
             try? FileManager.default.removeItem(at: storageFileURL)
         }
+        SharedDataReset.removeAll(in: containerURL)
         let cal = activeCalendar
         personalBuckets = []
         personalAdjustments = []
         sampleAdjustments = SampleDataGenerator.sampleManualAdjustments(calendar: cal, now: now)
         classifications = SampleDataGenerator.defaultAppClassifications(referenceDate: now)
         goals = SampleDataGenerator.defaultGoals(referenceDate: now)
-        preferences.activeDataSource = .manualOnly
+        if permissionState != .authorized {
+            preferences.activeDataSource = .manualOnly
+        }
         lastAdjustmentUndoDescription = nil
         previousPersonalAdjustmentsSnapshot = nil
         previousSampleAdjustmentsSnapshot = nil

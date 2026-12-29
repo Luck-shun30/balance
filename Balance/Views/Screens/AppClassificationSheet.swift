@@ -273,6 +273,10 @@ public struct AppClassificationSheet: View {
                 ForEach(AppCategoryClass.allCases) { cls in
                     Button {
                         store.setBulkClassification(for: selectedTokenIDs, to: cls)
+                        // Same as a single change: the live report must follow it too.
+                        for tokenID in selectedTokenIDs {
+                            MultiDeviceReportBridge.saveRoleOverrideFromHostApp(stableKey: tokenID, roleRawValue: cls.displayName)
+                        }
                         selectedTokenIDs.removeAll()
                         isMultiSelectMode = false
                     } label: {

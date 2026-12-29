@@ -220,7 +220,7 @@ private extension OverviewScreen {
 
             HStack {
                 telemetrySubMetricCell(
-                    label: "Today",
+                    label: isShowingToday ? "Today" : "Total",
                     value: DurationFormatting.shortHoursMinutes(minutes: totalMins),
                     color: BrandTheme.textPrimary
                 )
@@ -270,10 +270,14 @@ private extension OverviewScreen {
     }
 
     private var activityRhythmSource: some View {
-        Text("All Devices · Hourly")
+        Text(store.preferences.activeDataSource == .liveScreenTime ? "All Devices · Hourly" : "Hourly")
             .font(BrandTheme.captionFont(size: 13, weight: .regular))
             .foregroundStyle(BrandTheme.textSecondary)
             .lineLimit(1)
+    }
+
+    private var isShowingToday: Bool {
+        store.activeCalendar.isDateInToday(store.overviewSelectedDate)
     }
 
     private func activityDescriptionView(report: PeriodReportSummary) -> some View {
@@ -283,13 +287,13 @@ private extension OverviewScreen {
 
         let (headline, subline, color, iconName): (String, String?, Color, String) = {
             if work == 0 && relax == 0 {
-                return ("No Screen Time recorded yet today", nil, BrandTheme.textSecondary, "moon.stars")
+                return (isShowingToday ? "No activity recorded yet today" : "No activity recorded on this day", nil, BrandTheme.textSecondary, "moon.stars")
             } else if work >= relax {
                 let lead = work - relax
                 let leadStr = DurationFormatting.shortHoursMinutes(minutes: lead)
                 let title = (work == relax)
                     ? "Balanced 1 : 1 focus & downtime flow"
-                    : "+\(leadStr) more focus than relax today · \(report.ratioDisplay) balance"
+                    : "+\(leadStr) more focus than relax\(isShowingToday ? " today" : "") · \(report.ratioDisplay) balance"
 
                 let sub: String?
                 if baseline.isBaselineAvailable {
@@ -302,7 +306,7 @@ private extension OverviewScreen {
             } else {
                 let lead = relax - work
                 let leadStr = DurationFormatting.shortHoursMinutes(minutes: lead)
-                let title = "+\(leadStr) more relax than work today · \(report.ratioDisplay) balance"
+                let title = "+\(leadStr) more relax than work\(isShowingToday ? " today" : "") · \(report.ratioDisplay) balance"
 
                 let sub: String?
                 if baseline.isBaselineAvailable {

@@ -300,7 +300,7 @@ public struct GoalsManagementSheet: View {
 
     private func deleteSelected() {
         withAnimation(motion) {
-            _ = store.deleteGoals(ids: selectedIDs)
+            undoableDeletion = store.deleteGoals(ids: selectedIDs)
             endSelecting()
         }
     }
@@ -583,7 +583,7 @@ public struct GoalEditorDialogView: View {
                                 .foregroundStyle(BrandTheme.textPrimary)
 
                                 if reminderPermissionDenied {
-                                    Text("Notifications are disabled for Balance in iOS Settings. Enable them to receive daily reminders.")
+                                    Text("Notifications are disabled for Moiety in iOS Settings. Enable them to receive daily reminders.")
                                         .font(BrandTheme.captionFont(size: 11, weight: .medium))
                                         .foregroundStyle(BrandTheme.alertRed)
                                 }
@@ -684,7 +684,7 @@ public struct GoalEditorDialogView: View {
                 return
             }
             let goalId = existingGoal?.id ?? UUID()
-            store.upsertGoal(Goal(
+            save(Goal(
                 id: goalId,
                 type: .dailyWorkTarget,
                 targetMinutes: mins,
@@ -700,7 +700,7 @@ public struct GoalEditorDialogView: View {
                 return
             }
             let goalId = existingGoal?.id ?? UUID()
-            store.upsertGoal(Goal(
+            save(Goal(
                 id: goalId,
                 type: .dailyRelaxCeiling,
                 targetMinutes: mins,
@@ -715,7 +715,7 @@ public struct GoalEditorDialogView: View {
                 return
             }
             let goalId = existingGoal?.id ?? UUID()
-            store.upsertGoal(Goal(
+            save(Goal(
                 id: goalId,
                 type: .workToRelaxRatioRange,
                 minRatio: minRatio,
@@ -728,5 +728,15 @@ public struct GoalEditorDialogView: View {
 
         HapticManager.success()
         dismiss()
+    }
+
+    /// Saves over the goal being edited. A paused goal stays paused, and the start date is kept.
+    private func save(_ goal: Goal) {
+        var goal = goal
+        if let existingGoal {
+            goal.pausedAt = existingGoal.pausedAt
+            goal.effectiveFrom = existingGoal.effectiveFrom
+        }
+        store.upsertGoal(goal)
     }
 }

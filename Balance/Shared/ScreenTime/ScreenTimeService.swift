@@ -273,6 +273,30 @@ public final class ScreenTimeAuthorizationService: ObservableObject {
         #endif
     }
 
+    /// Forgets the chosen apps and stops counting them. Part of Reset Local Data.
+    public func clearSelections() {
+        #if canImport(FamilyControls) && os(iOS)
+        DeviceActivityCenter().stopMonitoring()
+        workSelection = FamilyActivitySelection()
+        relaxSelection = FamilyActivitySelection()
+        excludedSelection = FamilyActivitySelection()
+        appTokensByStableID.removeAll()
+        categoryTokensByStableID.removeAll()
+        webDomainTokensByStableID.removeAll()
+        #endif
+        for defaults in [storageDefaults, .standard] {
+            for key in [
+                Self.workSelectionKey, Self.relaxSelectionKey, Self.excludedSelectionKey,
+                ScreenTimeSharedConstants.monitoringSchemeSignatureKey,
+                ScreenTimeSharedConstants.monitoringMembershipSignatureKey
+            ] {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        isMonitoringActive = false
+        lastDiagnosticMessage = nil
+    }
+
     public func syncMonitorEvents(
         into store: AppDataStore,
         containerURL: URL? = nil,
@@ -1016,11 +1040,8 @@ public struct HostAppNativeRoleSheet: View {
             HapticManager.selection()
             selectedClass = option
             store.setClassification(for: item.stableTokenID, to: option)
-            // With no saved split, the split card must follow the new class
-            // instead of keeping the old class's percentage.
-            if store.workSplitPercent(for: item.stableTokenID) == nil {
-                workPercent = defaultWorkPercent(for: option)
-            }
+            // Choosing a class clears a saved split, so the split card follows the class.
+            workPercent = defaultWorkPercent(for: option)
             MultiDeviceReportBridge.saveRoleOverrideFromHostApp(
                 stableKey: item.stableTokenID,
                 roleRawValue: option.displayName

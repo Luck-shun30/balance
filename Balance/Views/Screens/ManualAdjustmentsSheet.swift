@@ -284,6 +284,7 @@ public struct ManualAdjustmentsSheet: View {
                 DatePicker(
                     "",
                     selection: $selectedDate,
+                    in: ...Date(),
                     displayedComponents: [.date]
                 )
                 .labelsHidden()
@@ -390,7 +391,7 @@ public struct ManualAdjustmentsSheet: View {
                                 .font(BrandTheme.roundedMetricFont(size: 15, weight: .bold))
                                 .foregroundStyle(BrandTheme.textPrimary)
 
-                            Text(item.reason.isEmpty ? item.classification.displayName : item.reason)
+                            Text("\(item.localDate.startDate(in: store.activeCalendar).formatted(.dateTime.month(.abbreviated).day())) · \(item.reason.isEmpty ? item.classification.displayName : item.reason)")
                                 .font(BrandTheme.captionFont(size: 12, weight: .regular))
                                 .foregroundStyle(BrandTheme.textSecondary)
                                 .lineLimit(1)

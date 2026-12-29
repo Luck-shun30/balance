@@ -566,7 +566,8 @@ public enum SplitSurfaceMath {
         role: SplitRole,
         workSplitPercent: Double?
     ) -> (work: Int, relax: Int) {
-        guard seconds > 0, role != .unclassified else { return (0, 0) }
+        // A split counts the time even for an app that has no class, as in the app's own totals.
+        guard seconds > 0, role != .unclassified || workSplitPercent != nil else { return (0, 0) }
         let share = WorkSplitMath.fractions(isWorkRole: role == .work, percent: workSplitPercent)
         let work = Int((Double(seconds) * share.work).rounded())
         return (work, seconds - work)
@@ -868,6 +869,36 @@ public enum SharedHostConfigBridge {
         }
 
         return SharedHostConfigPayload()
+    }
+}
+
+// MARK: - Reset
+
+/// Removes everything the app shares with its extensions and widgets.
+public enum SharedDataReset {
+    public static func removeAll(in directoryURL: URL? = ScreenTimeMonitorBridge.defaultContainerDirectoryURL) {
+        if let directoryURL {
+            for name in [
+                ScreenTimeSharedConstants.monitorLogFileName,
+                ScreenTimeSharedConstants.widgetReloadThrottleFileName,
+                ScreenTimeSharedConstants.monitorDiagnosticsFileName,
+                ScreenTimeSharedConstants.multiDeviceSnapshotsFileName
+            ] {
+                try? FileManager.default.removeItem(at: directoryURL.appendingPathComponent(name))
+            }
+        }
+        for defaults in [UserDefaults(suiteName: ScreenTimeSharedConstants.appGroupIdentifier), .standard].compactMap({ $0 }) {
+            for key in [
+                ScreenTimeSharedConstants.monitorLogDefaultsKey,
+                ScreenTimeSharedConstants.widgetReloadThrottleDefaultsKey,
+                ScreenTimeSharedConstants.monitorDiagnosticsDefaultsKey,
+                ScreenTimeSharedConstants.multiDeviceSnapshotsDefaultsKey,
+                ScreenTimeSharedConstants.hostConfigDefaultsKey,
+                ScreenTimeSharedConstants.roleOverridesKey
+            ] {
+                defaults.removeObject(forKey: key)
+            }
+        }
     }
 }
 
@@ -2623,6 +2654,8 @@ public enum AppNameResolver {
         "org.telegram.desktop": "Telegram", "net.whatsapp.whatsapp": "WhatsApp",
         "org.whispersystems.signal-desktop": "Signal",
         // Productivity, media and design
+        // Popular iPhone apps whose bundle ID holds an old or internal name.
+        "com.zhiliaoapp.musically": "TikTok", "com.toyopagroup.picaboo": "Snapchat", "com.atebits.tweetie2": "X",
         "com.spotify.client": "Spotify", "notion.id": "Notion", "md.obsidian": "Obsidian",
         "com.figma.desktop": "Figma", "com.linear": "Linear", "com.todoist.mac.todoist": "Todoist",
         "com.culturedcode.thingsmac": "Things", "com.1password.1password": "1Password",

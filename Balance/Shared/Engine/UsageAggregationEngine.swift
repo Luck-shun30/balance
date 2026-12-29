@@ -549,7 +549,7 @@ public struct UsageAggregationEngine: Sendable {
                 let remaining = limit - relaxMinutes
                 return GoalEvaluationResult(
                     goal: goal,
-                    status: relaxMinutes == 0 ? .awaitingActivity : .met,
+                    status: workMinutes == 0 && relaxMinutes == 0 ? .awaitingActivity : .met,
                     progressFraction: max(0.0, min(1.0, progress)),
                     headline: goal.type.title,
                     detailCopy: "You have \(DurationFormatting.shortHoursMinutes(minutes: remaining)) remaining under your \(DurationFormatting.shortHoursMinutes(minutes: limit)) relax ceiling.",
@@ -606,6 +606,12 @@ public struct UsageAggregationEngine: Sendable {
                 )
             }
         }
+    }
+
+    /// Averages count only days with recorded time. Days before the app was set up, or without
+    /// data, are unknown, not zero. At least 1, so it is safe to divide by.
+    private static func countActiveDays(_ days: [DayBreakdownSummary]) -> Int {
+        max(1, days.filter { $0.adjustedWorkSeconds > 0 || $0.adjustedRelaxSeconds > 0 }.count)
     }
 
     private static func isGoalMetOnSingleDay(
@@ -1019,8 +1025,9 @@ public struct UsageAggregationEngine: Sendable {
 
         let totalWorkMins = Int((Double(adjustedWorkSec) / 60.0).rounded())
         let totalRelaxMins = Int((Double(adjustedRelaxSec) / 60.0).rounded())
-        let avgWorkMins = Int((Double(totalWorkMins) / Double(dayCount)).rounded())
-        let avgRelaxMins = Int((Double(totalRelaxMins) / Double(dayCount)).rounded())
+        let activeDayCount = countActiveDays(daySummaries)
+        let avgWorkMins = Int((Double(totalWorkMins) / Double(activeDayCount)).rounded())
+        let avgRelaxMins = Int((Double(totalRelaxMins) / Double(activeDayCount)).rounded())
 
         let ratioInfo = DurationFormatting.formatRatio(
             workSeconds: adjustedWorkSec,
@@ -1296,8 +1303,9 @@ public struct UsageAggregationEngine: Sendable {
 
         let totalWorkMins = Int((Double(adjustedWorkSec) / 60.0).rounded())
         let totalRelaxMins = Int((Double(adjustedRelaxSec) / 60.0).rounded())
-        let avgWorkMins = Int((Double(totalWorkMins) / Double(dayCount)).rounded())
-        let avgRelaxMins = Int((Double(totalRelaxMins) / Double(dayCount)).rounded())
+        let activeDayCount = countActiveDays(allDaySummaries)
+        let avgWorkMins = Int((Double(totalWorkMins) / Double(activeDayCount)).rounded())
+        let avgRelaxMins = Int((Double(totalRelaxMins) / Double(activeDayCount)).rounded())
 
         let ratioInfo = DurationFormatting.formatRatio(
             workSeconds: adjustedWorkSec,

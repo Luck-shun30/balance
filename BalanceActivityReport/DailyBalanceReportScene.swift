@@ -754,13 +754,16 @@ struct AppRoleNativeBottomSheet: View {
         self.onSplitChange = onSplitChange
         self._selectedRole = State(initialValue: currentRole)
 
-        let fallback: Double
-        switch currentRole {
-        case .work: fallback = 100
-        case .relax: fallback = 0
-        case .unclassified: fallback = 50
-        }
+        let fallback = Self.defaultWorkPercent(for: currentRole)
         self._workPercent = State(initialValue: min(100.0, max(0.0, splitPercent ?? fallback)))
+    }
+
+    private static func defaultWorkPercent(for role: ReportItemRole) -> Double {
+        switch role {
+        case .work: return 100
+        case .relax: return 0
+        case .unclassified: return 50
+        }
     }
 
     private var totalMinutes: Int { Int((displayDurationSeconds / 60.0).rounded()) }
@@ -817,6 +820,7 @@ struct AppRoleNativeBottomSheet: View {
                         ForEach(ReportItemRole.allCases) { option in
                             Button {
                                 selectedRole = option
+                                workPercent = Self.defaultWorkPercent(for: option)
                                 onSelectRole(option)
                             } label: {
                                 HStack(spacing: 12) {
@@ -902,11 +906,7 @@ struct AppRoleNativeBottomSheet: View {
                         HStack {
                             Button("Use app category") {
                                 onSplitChange(nil)
-                                switch selectedRole {
-                                case .work: workPercent = 100
-                                case .relax: workPercent = 0
-                                case .unclassified: workPercent = 50
-                                }
+                                workPercent = Self.defaultWorkPercent(for: selectedRole)
                             }
                             .font(ReportBrandTheme.secondaryFont(size: 17))
 
@@ -939,7 +939,8 @@ struct AppRoleNativeBottomSheet: View {
 final class ReportSessionOverrides {
     static let shared = ReportSessionOverrides()
     var roles: [String: ReportItemRole] = [:]
-    var splits: [String: Double] = [:]
+    /// An entry holding nil means the split was cleared here, even if the app saved one.
+    var splits: [String: Double?] = [:]
     private var session = ""
 
     /// Drops them once the app rebuilds the reports for new settings.
@@ -999,7 +1000,8 @@ struct DailyBalanceReportView: View {
     @State private var editingRow: ReportActivityRow? = nil
 
     private func workSplitPercent(for row: ReportActivityRow) -> Double? {
-        overrides.splits[row.stableKey] ?? row.workSplitPercent
+        if let choice = overrides.splits[row.stableKey] { return choice }
+        return row.workSplitPercent
     }
 
     private var activeDate: Date {
@@ -1145,6 +1147,9 @@ struct DailyBalanceReportView: View {
                 tabBarClearance: configuration.tabBarClearance,
                 onSelectRole: { chosen in
                     overrides.roles[row.stableKey] = chosen
+                    // The newest choice wins over an earlier split.
+                    overrides.splits.updateValue(nil, forKey: row.stableKey)
+                    SharedHostConfigBridge.setAppWorkSplit(stableKey: row.stableKey, workPercent: nil)
                     ReportActivityAggregator.saveRoleOverride(
                         payload: row.payload,
                         stableKey: row.stableKey,
@@ -1152,11 +1157,7 @@ struct DailyBalanceReportView: View {
                     )
                 },
                 onSplitChange: { percent in
-                    if let percent {
-                        overrides.splits[row.stableKey] = percent
-                    } else {
-                        overrides.splits.removeValue(forKey: row.stableKey)
-                    }
+                    overrides.splits.updateValue(percent, forKey: row.stableKey)
                     SharedHostConfigBridge.setAppWorkSplit(
                         stableKey: row.stableKey,
                         workPercent: percent
@@ -1994,11 +1995,16 @@ struct AppClassesReportView: View {
     @State private var query: String = ""
     @State private var scope: ReportScopeFilter = .all
     @State private var roleOverrides: [String: ReportItemRole] = [:]
-    @State private var splitOverrides: [String: Double] = [:]
+    @State private var splitOverrides: [String: Double?] = [:]
     @State private var editingItem: DisplayRow?
 
     private func effectiveRole(_ row: ReportActivityRow) -> ReportItemRole {
         roleOverrides[row.stableKey] ?? row.role
+    }
+
+    private func workSplitPercent(for row: ReportActivityRow) -> Double? {
+        if let choice = splitOverrides[row.stableKey] { return choice }
+        return row.workSplitPercent
     }
 
     private var entries: [AppClassListEntry] {
@@ -2120,11 +2126,13 @@ struct AppClassesReportView: View {
                 row: row,
                 displayDurationSeconds: item.seconds,
                 currentRole: effectiveRole(row),
-                splitPercent: splitOverrides[row.stableKey] ?? row.workSplitPercent,
+                splitPercent: workSplitPercent(for: row),
                 tabBarClearance: 0,
                 onSelectRole: { chosen in
                     for target in item.relatedRows {
                         roleOverrides[target.stableKey] = chosen
+                        splitOverrides.updateValue(nil, forKey: target.stableKey)
+                        SharedHostConfigBridge.setAppWorkSplit(stableKey: target.stableKey, workPercent: nil)
                         ReportActivityAggregator.saveRoleOverride(
                             payload: target.payload,
                             stableKey: target.stableKey,
@@ -2134,11 +2142,7 @@ struct AppClassesReportView: View {
                 },
                 onSplitChange: { percent in
                     for target in item.relatedRows {
-                        if let percent {
-                            splitOverrides[target.stableKey] = percent
-                        } else {
-                            splitOverrides.removeValue(forKey: target.stableKey)
-                        }
+                        splitOverrides.updateValue(percent, forKey: target.stableKey)
                         SharedHostConfigBridge.setAppWorkSplit(stableKey: target.stableKey, workPercent: percent)
                     }
                 }
