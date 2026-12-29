@@ -134,7 +134,7 @@ public struct OverviewScreen: View {
                             workMinutes: report.totalWorkMinutes,
                             relaxMinutes: report.totalRelaxMinutes
                         ),
-                        deviceCount: Set(report.appSummaries.map(\.deviceBadge)).count,
+                        deviceCount: Set(report.appSummaries.filter { $0.durationSeconds > 0 }.map(\.deviceBadge)).count,
                         haptic: HapticManager.dial
                     )
 

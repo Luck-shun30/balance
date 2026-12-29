@@ -120,7 +120,7 @@ public struct GoalsManagementSheet: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This cannot be undone.")
+            Text("You can undo this for a few seconds.")
         }
         .onChange(of: store.goals) { _, goals in
             selectedIDs.formIntersection(goals.map(\.id))
@@ -240,7 +240,7 @@ public struct GoalsManagementSheet: View {
 
     private var undoBar: some View {
         HStack {
-            Text("Goal deleted")
+            Text(undoableDeletion.count == 1 ? "Goal deleted" : "\(undoableDeletion.count) goals deleted")
                 .font(BrandTheme.captionFont(size: 13, weight: .semibold))
                 .foregroundStyle(BrandTheme.textPrimary)
             Spacer()
@@ -458,7 +458,7 @@ public struct GoalEditorDialogView: View {
                                     .onChange(of: workHours) { _, _ in HapticManager.rigidTick() }
 
                                     Picker("Minutes", selection: $workMinutesPart) {
-                                        ForEach(Array(stride(from: 0, through: 55, by: 5)), id: \.self) { m in
+                                        ForEach(minuteOptions, id: \.self) { m in
                                             Text(String(format: "%02dm", m))
                                                 .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
                                                 .foregroundStyle(BrandTheme.textPrimary)
@@ -500,7 +500,7 @@ public struct GoalEditorDialogView: View {
                                     .onChange(of: relaxHours) { _, _ in HapticManager.rigidTick() }
 
                                     Picker("Minutes", selection: $relaxMinutesPart) {
-                                        ForEach(Array(stride(from: 0, through: 55, by: 5)), id: \.self) { m in
+                                        ForEach(minuteOptions, id: \.self) { m in
                                             Text(String(format: "%02dm", m))
                                                 .font(BrandTheme.roundedMetricFont(size: 20, weight: .bold))
                                                 .foregroundStyle(BrandTheme.textPrimary)
@@ -728,6 +728,13 @@ public struct GoalEditorDialogView: View {
 
         HapticManager.success()
         dismiss()
+    }
+
+    /// Five-minute steps, plus the exact minutes of the goal being edited. Without them the
+    /// wheel shows 3h 00m for a 3h 06m goal, and saving keeps the 6 hidden minutes.
+    private var minuteOptions: [Int] {
+        let saved = existingGoal.map { $0.targetMinutes % 60 } ?? 0
+        return Set(stride(from: 0, through: 55, by: 5)).union([saved]).sorted()
     }
 
     /// Saves over the goal being edited. A paused goal stays paused, and the start date is kept.

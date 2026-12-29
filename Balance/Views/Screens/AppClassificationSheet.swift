@@ -167,6 +167,8 @@ public struct AppClassificationSheet: View {
                     }
                 }
             }
+            // Above this size the wheels and filters no longer fit a small iPhone.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .navigationTitle("App Classes")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $editingApp) { item in
@@ -319,7 +321,19 @@ public struct AppClassificationSheet: View {
         let content = appRowContent(item: item, recentMinutes: recentMinutes, isSelected: isSelected, tagColor: tagColor)
 
         if isMultiSelectMode {
-            return AnyView(content)
+            return AnyView(
+                Button {
+                    if isSelected {
+                        selectedTokenIDs.remove(item.stableTokenID)
+                    } else {
+                        selectedTokenIDs.insert(item.stableTokenID)
+                    }
+                } label: {
+                    content
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            )
         }
 
         return AnyView(
@@ -347,18 +361,9 @@ public struct AppClassificationSheet: View {
 
         return HStack(spacing: 12) {
             if isMultiSelectMode {
-                Button {
-                    if isSelected {
-                        selectedTokenIDs.remove(item.stableTokenID)
-                    } else {
-                        selectedTokenIDs.insert(item.stableTokenID)
-                    }
-                } label: {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(isSelected ? BrandTheme.workGreen : BrandTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? BrandTheme.workGreen : BrandTheme.textSecondary)
             }
 
             VStack(alignment: .leading, spacing: 5) {
@@ -435,8 +440,9 @@ public struct AppClassificationSheet: View {
             .overlay(Capsule().strokeBorder(BrandTheme.cardBorder, lineWidth: 0.5))
         }
         .telemetryCard(padding: 12, cornerRadius: 14)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.displayName), classified as \(item.classification.displayName). Double tap to change class or split time.")
+        .accessibilityLabel("\(item.displayName), classified as \(item.classification.displayName).\(isMultiSelectMode ? "" : " Double tap to change class or split time.")")
     }
 
     private func filterChip(

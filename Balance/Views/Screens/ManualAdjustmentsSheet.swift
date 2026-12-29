@@ -24,6 +24,13 @@ public struct ManualAdjustmentsSheet: View {
         LocalCalendarDay(date: selectedDate, calendar: store.activeCalendar)
     }
 
+    /// Five-minute steps, plus the exact minutes of the record being edited.
+    private var minuteOptions: [Int] {
+        let edited = store.activeAdjustments.first { $0.id == editingAdjustmentID }
+        let saved = edited.map { abs($0.signedMinutes) % 60 } ?? 0
+        return Set(stride(from: 0, through: 55, by: 5)).union([saved]).sorted()
+    }
+
     private var totalDurationMinutes: Int {
         hours * 60 + minutes
     }
@@ -73,6 +80,8 @@ public struct ManualAdjustmentsSheet: View {
                     .padding(.top, BrandTheme.spacingMD)
                 }
             }
+            // Above this size the wheels and filters no longer fit a small iPhone.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .navigationTitle(editingAdjustmentID == nil ? "Log Session" : "Edit Session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -160,7 +169,7 @@ public struct ManualAdjustmentsSheet: View {
                 // Minutes Wheel
                 VStack(spacing: 2) {
                     Picker("Minutes", selection: $minutes) {
-                        ForEach(Array(stride(from: 0, through: 55, by: 5)), id: \.self) { m in
+                        ForEach(minuteOptions, id: \.self) { m in
                             Text(String(format: "%02d m", m))
                                 .font(BrandTheme.roundedMetricFont(size: 22, weight: .semibold))
                                 .foregroundStyle(BrandTheme.textPrimary)
@@ -464,7 +473,7 @@ public struct ManualAdjustmentsSheet: View {
         isAddition = item.signedDurationSeconds >= 0
         let absMins = abs(item.signedMinutes)
         hours = absMins / 60
-        minutes = (absMins % 60 / 5) * 5
+        minutes = absMins % 60
         reasonNote = item.reason
         if workCategories.contains(item.reason) || relaxCategories.contains(item.reason) {
             selectedCategory = item.reason

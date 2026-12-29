@@ -933,7 +933,7 @@ public struct HostAppNativeRoleSheet: View {
 
     public init(item: HostEditableAppItem) {
         self.item = item
-        self._selectedClass = State(initialValue: item.currentClass == .excluded ? .unclassified : item.currentClass)
+        self._selectedClass = State(initialValue: item.currentClass)
     }
 
     /// Same card height as the report's `AppRoleNativeBottomSheet`, which adds

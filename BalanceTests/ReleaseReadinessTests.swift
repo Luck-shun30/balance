@@ -51,7 +51,7 @@ final class ReleaseReadinessTests: XCTestCase {
             let store = AppDataStore(inMemoryOnly: true, initialNow: evening)
             store.preferences.activeDataSource = .liveScreenTime
             store.permissionState = state
-            store.deleteAllLocalData(now: evening, containerURL: nil)
+            store.deleteAllLocalData(now: evening, containerURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
             XCTAssertEqual(store.preferences.activeDataSource, source)
         }
     }

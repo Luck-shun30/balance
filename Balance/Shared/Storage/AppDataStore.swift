@@ -1499,12 +1499,12 @@ public enum WidgetBridgeStore {
     /// the Screen Time app selections and stops counting them.
     public func deleteAllLocalData(
         now: Date = Date(),
-        containerURL: URL? = ScreenTimeMonitorBridge.defaultContainerDirectoryURL
+        containerURL: URL? = nil
     ) {
         if let storageFileURL {
             try? FileManager.default.removeItem(at: storageFileURL)
         }
-        SharedDataReset.removeAll(in: containerURL)
+        SharedDataReset.removeAll(in: containerURL ?? ScreenTimeMonitorBridge.defaultContainerDirectoryURL)
         let cal = activeCalendar
         personalBuckets = []
         personalAdjustments = []

@@ -285,6 +285,8 @@ public struct SettingsScreen: View {
             }
             .padding(.vertical, 14)
             .padding(.horizontal, 16)
+            // The empty middle of the row must react too.
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
     }

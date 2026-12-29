@@ -72,9 +72,12 @@ public struct WidgetPreviewSheet: View {
                                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                                 case .large:
                                     WorkRelaxLargeWidgetView(snapshot: snapshot)
-                                        .frame(width: 320, height: 320)
+                                        // The size of the real large widget, scaled to fit.
+                                        .frame(width: 364, height: 382)
                                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                                         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                                        .scaleEffect(0.86)
+                                        .frame(width: 314, height: 329)
                                         .shadow(color: Color.black.opacity(0.35), radius: 12, x: 0, y: 4)
                                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                                 }
